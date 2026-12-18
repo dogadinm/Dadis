@@ -1,4 +1,4 @@
-//! HTTP API работает независимо от раздачи файлов клиента.
+//! HTTP routes for the Dadis API, independent of static file hosting.
 
 use std::sync::Arc;
 
@@ -18,28 +18,24 @@ pub fn routes(config: Arc<Config>) -> Router {
         .with_state(config)
 }
 
-/// Параметры запроса `?room=...&name=...`.
-/// axum сам разберёт их в эту структуру (как pydantic-модель в FastAPI).
+/// Axum extracts the room and display name from the query string.
 #[derive(Deserialize)]
 struct TokenQuery {
     room: String,
     name: String,
 }
 
-/// Ответ в JSON: `{ "token": "...", "url": "ws://..." }`
+/// The browser needs both the room token and the LiveKit URL.
 #[derive(Serialize)]
 struct TokenResponse {
     token: String,
     url: String,
 }
 
-/// Тип ошибки обработчика: HTTP-код + текст. axum сам превратит его в ответ.
+/// Axum converts a status code and a message into a plain-text error response.
 type ApiError = (StatusCode, String);
 
-/// Обработчик GET /api/token.
-///
-/// Аргументы — «экстракторы»: axum сам достаёт из запроса общее состояние
-/// (`State`) и параметры (`Query`). Как зависимости (Depends) в FastAPI.
+/// Issue a LiveKit token for the requested room and display name.
 async fn get_token(
     State(config): State<Arc<Config>>,
     Query(q): Query<TokenQuery>,
@@ -47,8 +43,7 @@ async fn get_token(
     let room = q.room.trim();
     let name = q.name.trim();
 
-    // Простая проверка ввода. `.chars().count()` — длина в символах,
-    // а не в байтах (кириллица занимает 2 байта на символ).
+    // Count Unicode characters so multibyte names use the same limits as ASCII names.
     if room.is_empty() || name.is_empty() {
         return Err(bad_request("room и name не должны быть пустыми"));
     }
@@ -56,8 +51,7 @@ async fn get_token(
         return Err(bad_request("слишком длинное имя комнаты или пользователя"));
     }
 
-    // `map_err` — превращаем внутреннюю ошибку в HTTP 500,
-    // а подробности пишем только в лог сервера (не показываем клиенту).
+    // Keep signing errors in the server logs and return a generic message to the client.
     let token = token::create_token(&config, room, name).map_err(|err| {
         tracing::error!("не удалось создать токен: {err:#}");
         (

@@ -1,5 +1,5 @@
-﻿# Скачивает LiveKit server для Windows в tools\livekit и проверяет контрольную сумму.
-# Запуск:  powershell -ExecutionPolicy Bypass -File scripts\get-livekit.ps1
+﻿# Download the Windows LiveKit server into tools\livekit and verify its checksum.
+# Run from the project root with powershell -ExecutionPolicy Bypass -File scripts\get-livekit.ps1
 param([string]$Version = "1.13.11")
 
 $ErrorActionPreference = "Stop"

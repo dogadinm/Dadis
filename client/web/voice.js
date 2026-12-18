@@ -1,11 +1,5 @@
-// Прослойка VoiceEngine.
-//
-// Интерфейс (app.js) говорит только с этим классом и ничего не знает о LiveKit.
-// Позже здесь появится `MyEngine` с теми же методами — и интерфейс не изменится.
-//
-// Методы:    join(url, token), leave(), setMicEnabled(on), setDeafened(on),
-//            setUserVolume(id, volume)
-// События:   onParticipantsChanged(list), onSpeakingChanged(setOfIds), onDisconnected()
+// Keep LiveKit-specific room and track handling behind the voice engine interface.
+// The UI receives participant, speaker and disconnection events through callbacks.
 
 import { Room, RoomEvent, Track } from "https://cdn.jsdelivr.net/npm/livekit-client@2.23.0/+esm";
 
@@ -13,9 +7,9 @@ export class LiveKitEngine {
   constructor() {
     this.room = null;
     this.deafened = false;
-    this.volumes = new Map(); // id участника → громкость 0..1
+    this.volumes = new Map(); // Participant identity to playback volume (0 to 1)
 
-    // обработчики событий — интерфейс подставит свои
+    // Use no-op callbacks until the UI registers its handlers.
     this.onParticipantsChanged = () => {};
     this.onSpeakingChanged = () => {};
     this.onDisconnected = () => {};
@@ -23,12 +17,12 @@ export class LiveKitEngine {
 
   async join(url, token) {
     const room = new Room({
-      adaptiveStream: true, // не тянуть видео лучше, чем нужно (пригодится для экрана)
-      dynacast: true, // не отправлять то, что никто не слушает/смотрит
+      adaptiveStream: true, // Match incoming video quality to the display size.
+      dynacast: true, // Pause video layers that have no subscribers.
       audioCaptureDefaults: {
-        echoCancellation: true, // эхоподавление
-        noiseSuppression: true, // шумоподавление
-        autoGainControl: true, // автоуровень громкости
+        echoCancellation: true, // Suppress speaker echo.
+        noiseSuppression: true, // Reduce background noise.
+        autoGainControl: true, // Adjust microphone gain automatically.
       },
     });
     this.room = room;
@@ -36,7 +30,7 @@ export class LiveKitEngine {
     const update = () => this.#emitParticipants();
 
     room
-      // пришёл чужой звук → создаём <audio> и проигрываем
+      // Attach each remote audio track to an audio element for playback.
       .on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
         if (track.kind === Track.Kind.Audio) {
           document.body.appendChild(track.attach());
@@ -61,7 +55,7 @@ export class LiveKitEngine {
 
     await room.connect(url, token);
     await room.localParticipant.setMicrophoneEnabled(true);
-    await room.startAudio(); // разрешить воспроизведение звука в браузере
+    await room.startAudio(); // Enable audio playback in the browser.
     update();
   }
 
@@ -75,7 +69,7 @@ export class LiveKitEngine {
     this.#emitParticipants();
   }
 
-  // «Выключить звук» как в Discord: никого не слышим
+  // Silence all remote tracks without losing individual volume settings.
   setDeafened(on) {
     this.deafened = on;
     this.room?.remoteParticipants.forEach((p) => this.#applyVolume(p));

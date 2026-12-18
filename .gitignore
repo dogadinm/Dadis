@@ -1,15 +1,16 @@
-# Сборка Rust
+# Rust build artifacts
 /target/
 
-# Скачанные программы (LiveKit server и т.п.)
+# Downloaded tools, including the LiveKit server
 /tools/
 
-# Секреты — никогда не коммитим
+# Local secrets
 .env
 
-# IDE
+# IDE settings
 .vscode/
 .idea/
 
-# Локальный план разработки
+# Local development roadmap
 /ROADMAP.md
+/AGENTS.md

@@ -1,8 +1,7 @@
-//! Выдача «пропусков» (токенов) в комнаты LiveKit.
+//! Sign room access tokens for LiveKit.
 //!
-//! Токен LiveKit — это обычный JWT, подписанный секретным ключом.
-//! LiveKit проверяет подпись и видит: кто это, в какую комнату и что ему можно.
-//! Секрет знает только наш сервер, поэтому подделать токен клиент не может.
+//! LiveKit verifies the JWT signature and enforces the room permissions.
+//! The signing secret stays on the server.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -12,13 +11,10 @@ use uuid::Uuid;
 
 use crate::config::Config;
 
-/// Сколько живёт токен. `const` — константа, известная при компиляции.
-const TOKEN_TTL: Duration = Duration::from_secs(6 * 60 * 60); // 6 часов
+/// Lifetime of a room access token.
+const TOKEN_TTL: Duration = Duration::from_secs(6 * 60 * 60); // 6 hours
 
-/// Права внутри комнаты. `#[derive(Serialize)]` — Rust сам сгенерирует
-/// код превращения структуры в JSON (как pydantic `.model_dump_json()`).
-/// `rename_all = "camelCase"` — поле `room_join` в JSON станет `roomJoin`,
-/// как того ждёт LiveKit.
+/// LiveKit expects camelCase grant names in the JWT, such as `roomJoin`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct VideoGrant {
@@ -28,27 +24,23 @@ struct VideoGrant {
     can_subscribe: bool,
 }
 
-/// Содержимое JWT по формату LiveKit.
+/// JWT claims understood by LiveKit.
 #[derive(Serialize)]
 struct Claims {
-    iss: String,  // кто выдал — API key
-    sub: String,  // identity — уникальный ID участника в комнате
-    name: String, // отображаемое имя
-    nbf: u64,     // «не раньше чем» (unix-время)
-    exp: u64,     // «истекает в» (unix-время)
+    iss: String,  // LiveKit API key
+    sub: String,  // Unique participant identity within the room
+    name: String, // Display name
+    nbf: u64,     // Earliest valid Unix timestamp
+    exp: u64,     // Expiration as a Unix timestamp
     video: VideoGrant,
 }
 
-/// Создать токен для входа `display_name` в комнату `room`.
-///
-/// `&Config`, `&str` — «заимствование»: функция только смотрит на данные,
-/// не забирая их себе. Это и есть знаменитый borrow checker Rust.
+/// Issue a token for `display_name` to join `room`.
 pub fn create_token(config: &Config, room: &str, display_name: &str) -> anyhow::Result<String> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
 
-    // Identity должна быть уникальной: если двое зайдут с одним identity,
-    // LiveKit выкинет первого. Поэтому добавляем случайный хвост.
-    // Позже, с аккаунтами, тут будет ID пользователя из базы.
+    // LiveKit disconnects the previous participant when an identity is reused.
+    // Add a random suffix so participants can share a display name.
     let suffix = Uuid::new_v4().simple().to_string();
     let identity = format!("{display_name}#{}", &suffix[..6]);
 
@@ -66,8 +58,7 @@ pub fn create_token(config: &Config, room: &str, display_name: &str) -> anyhow::
         },
     };
 
-    // Header::default() = алгоритм HS256, который использует LiveKit.
-    // `from_secret` возвращает Result (ошибка, если секрет пустой) — отсюда `?`
+    // The default JWT header selects HS256 for signing with the LiveKit API secret.
     let key = EncodingKey::from_secret(config.api_secret.as_bytes())?;
     let token = encode(&Header::default(), &claims, &key)?;
     Ok(token)

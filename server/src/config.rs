@@ -1,8 +1,4 @@
-//! Настройки сервера из переменных окружения / файла `.env`.
-//!
-//! Python-аналогия:
-//!     load_dotenv()
-//!     config = Config(livekit_url=os.environ["LIVEKIT_URL"], ...)
+//! Load Dadis server settings from environment variables and an optional `.env` file.
 
 use std::path::{Path, PathBuf};
 
@@ -10,7 +6,7 @@ use anyhow::Context;
 
 const DEFAULT_WEB_DIR: &str = "client/web";
 
-/// `pub struct` — как `@dataclass` в Python. `pub` = видно из других модулей.
+/// Server settings shared by the API handlers.
 pub struct Config {
     pub livekit_url: String,
     pub api_key: String,
@@ -19,17 +15,13 @@ pub struct Config {
     pub web_dir: Option<PathBuf>,
 }
 
-// `impl` — здесь живут методы структуры (как методы класса в Python).
 impl Config {
-    /// Загрузить настройки. Возвращает `Result`: либо `Ok(Config)`, либо ошибку.
-    /// В Rust нет исключений — ошибки это обычные значения, которые надо обработать.
+    /// Fail at startup if any required LiveKit setting is missing.
     pub fn from_env() -> anyhow::Result<Self> {
-        // `.ok()` — «если файла .env нет, ничего страшного» (игнорируем ошибку)
+        // Deployments may supply all settings through the process environment.
         let env_file = dotenvy::dotenv().ok();
 
         Ok(Self {
-            // `?` в конце = «если тут ошибка — сразу верни её из функции».
-            // Похоже на то, как исключение в Python летит наверх.
             livekit_url: required("LIVEKIT_URL")?,
             api_key: required("LIVEKIT_API_KEY")?,
             api_secret: required("LIVEKIT_API_SECRET")?,
@@ -39,18 +31,17 @@ impl Config {
     }
 }
 
-/// Обязательная переменная: если её нет — понятная ошибка.
+/// Include the missing variable name in the startup error.
 fn required(key: &str) -> anyhow::Result<String> {
     std::env::var(key).with_context(|| format!("переменная {key} не задана (см. .env.example)"))
 }
 
-/// Необязательная переменная со значением по умолчанию.
-/// Python: os.environ.get(key, default)
+/// Use the default only when the variable is missing. An empty value can be meaningful.
 fn optional(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
 }
 
-/// Пустой WEB_DIR оставляет только API. Старый .env с WEB_DIR=web тоже работает.
+/// An empty WEB_DIR disables static files. Support older installations that used WEB_DIR=web.
 fn client_dir(value: &str, env_file: Option<&Path>) -> Option<PathBuf> {
     if value.is_empty() {
         return None;

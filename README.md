@@ -1,4 +1,4 @@
-# Voice Chat Platforms
+# Dadis
 
 Голосовой чат для игр с друзьями. В одном репозитории живут браузерный клиент, Rust API и скрипты установки LiveKit. В локальном режиме Rust также раздаёт файлы клиента.
 
@@ -24,7 +24,7 @@ if (!(Test-Path .\tools\livekit\livekit-server.exe)) {
 Во втором терминале запустите API и веб-клиент.
 
 ```powershell
-cargo run --locked -p voice-server
+cargo run --locked -p dadis-server
 ```
 
 Откройте [localhost:3000](http://localhost:3000) в двух вкладках. Укажите одну комнату и два разных имени. Для проверки на одном компьютере используйте наушники.

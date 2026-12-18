@@ -1,4 +1,4 @@
-//! Запуск API и, при необходимости, раздача веб-клиента.
+//! Start the Dadis API and optionally serve the web client.
 mod api;
 mod config;
 mod token;

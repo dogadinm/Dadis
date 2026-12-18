@@ -1,4 +1,4 @@
-// Интерфейс прототипа. HTTP-запросы и управление звуком вынесены в отдельные модули.
+// The Dadis UI delegates HTTP requests to api.js and audio controls to voice.js.
 
 import { requestRoomToken } from "./api.js";
 import { LiveKitEngine } from "./voice.js";
@@ -16,7 +16,7 @@ const deafBtn = $("deaf-btn");
 let micOn = true;
 let deafened = false;
 
-// запомнить имя между запусками (если браузер разрешает)
+// Restore the last display name when the browser allows local storage.
 try {
   $("name").value = localStorage.getItem("vc-name") ?? "";
 } catch {}
@@ -31,10 +31,10 @@ joinForm.addEventListener("submit", async (e) => {
 
   setStatus("Получаю токен…");
   try {
-    // 1. спрашиваем наш Rust-сервер: «пусти меня в комнату»
+    // Request a room token from the Dadis API.
     const { token, url } = await requestRoomToken(room, name);
 
-    // 2. с токеном подключаемся к LiveKit
+    // Connect directly to LiveKit with the room token.
     setStatus("Подключаюсь к LiveKit…");
     await engine.join(url, token);
 
@@ -65,7 +65,7 @@ micBtn.addEventListener("click", async () => {
 deafBtn.addEventListener("click", async () => {
   deafened = !deafened;
   engine.setDeafened(deafened);
-  // как в Discord: выключил звук → микрофон тоже выключается
+  // Deafening also mutes the local microphone.
   if (deafened && micOn) {
     micOn = false;
     await engine.setMicEnabled(false);
@@ -110,7 +110,7 @@ function renderParticipant(p) {
 
   li.append(avatar, name, mic);
 
-  // ползунок громкости — только для других участников
+  // Only remote participants have a playback volume slider.
   if (!p.isLocal) {
     const slider = document.createElement("input");
     slider.type = "range";
