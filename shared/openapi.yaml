@@ -1,0 +1,55 @@
+openapi: 3.0.3
+info:
+  title: Voice Chat API
+  version: 0.1.0
+paths:
+  /api/token:
+    get:
+      operationId: requestRoomToken
+      summary: Получить токен для входа в комнату LiveKit
+      description: Прототип проверяет длину значений после удаления пробелов по краям.
+      parameters:
+        - name: room
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+          example: игры
+        - name: name
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 32
+          example: Игрок
+      responses:
+        '200':
+          description: Токен участника и адрес медиасервера
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, url]
+                properties:
+                  token:
+                    type: string
+                    description: JWT для одной комнаты
+                  url:
+                    type: string
+                    format: uri
+                    example: ws://localhost:7880
+        '400':
+          description: Отсутствует параметр, значение пустое или превышает ограничение длины
+          content:
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Не удалось выпустить токен
+          content:
+            text/plain:
+              schema:
+                type: string
