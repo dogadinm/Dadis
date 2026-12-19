@@ -1,0 +1,10 @@
+{
+  "name": "dadis-voice-tests",
+  "private": true,
+  "scripts": {
+    "test": "node call.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

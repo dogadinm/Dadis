@@ -1,4 +1,4 @@
-# The Dadis workspace currently contains the Rust API server.
 [workspace]
 resolver = "3"
-members = ["server"]
+members = ["server", "client/src-tauri"]
+default-members = ["server"]

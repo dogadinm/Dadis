@@ -14,3 +14,13 @@
 # Local development roadmap
 /ROADMAP.md
 /AGENTS.md
+
+# Local configuration and test dependencies
+.env.*
+!.env.example
+!.env.production.example
+node_modules/
+
+# Vite and Tauri build output
+/client/dist/
+/client/src-tauri/gen/

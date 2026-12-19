@@ -1,13 +1,38 @@
-//! Load Dadis server settings from environment variables and an optional `.env` file.
+//! Load only the settings file selected by the process environment.
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Context;
+use anyhow::{Context, bail, ensure};
+use axum::http::Uri;
 
-const DEFAULT_WEB_DIR: &str = "client/web";
+const DEFAULT_WEB_DIR: &str = "client/dist";
 
-/// Server settings shared by the API handlers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Profile {
+    Development,
+    Production,
+}
+
+impl Profile {
+    fn parse(value: &str) -> anyhow::Result<Self> {
+        match value {
+            "development" => Ok(Self::Development),
+            "production" => Ok(Self::Production),
+            _ => bail!("DADIS_ENV должен быть development или production"),
+        }
+    }
+
+    fn filename(self) -> &'static str {
+        match self {
+            Self::Development => ".env",
+            Self::Production => ".env.production",
+        }
+    }
+}
+
+/// Server settings shared by the API handlers. Never log the full configuration.
 pub struct Config {
+    pub profile: Profile,
     pub livekit_url: String,
     pub api_key: String,
     pub api_secret: String,
@@ -16,42 +41,94 @@ pub struct Config {
 }
 
 impl Config {
-    /// Fail at startup if any required LiveKit setting is missing.
     pub fn from_env() -> anyhow::Result<Self> {
-        // Deployments may supply all settings through the process environment.
-        let env_file = dotenvy::dotenv().ok();
-
-        Ok(Self {
+        // Select the profile before reading any file. Production never falls back to .env.
+        let profile = Profile::parse(&optional("DADIS_ENV", "development"))?;
+        let filename = profile.filename();
+        let file = match dotenvy::from_filename(filename) {
+            Ok(path) => Some(path),
+            Err(dotenvy::Error::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => None,
+            // Parser errors may include a full line containing credentials.
+            Err(_) => bail!("Не удалось загрузить {filename}. Проверьте доступ и синтаксис файла."),
+        };
+        ensure!(
+            Profile::parse(&optional("DADIS_ENV", "development"))? == profile,
+            "Задайте DADIS_ENV перед запуском процесса, а не внутри файла"
+        );
+        let default_dir = match profile {
+            Profile::Development => DEFAULT_WEB_DIR,
+            Profile::Production => "",
+        };
+        let config = Self {
+            profile,
             livekit_url: required("LIVEKIT_URL")?,
             api_key: required("LIVEKIT_API_KEY")?,
             api_secret: required("LIVEKIT_API_SECRET")?,
             server_addr: optional("SERVER_ADDR", "127.0.0.1:3000"),
-            web_dir: client_dir(&optional("WEB_DIR", DEFAULT_WEB_DIR), env_file.as_deref()),
-        })
+            web_dir: client_dir(&optional("WEB_DIR", default_dir), file.as_deref()),
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    fn validate(&self) -> anyhow::Result<()> {
+        let uri = self
+            .livekit_url
+            .parse::<Uri>()
+            .map_err(|_| anyhow::anyhow!("Проверьте LIVEKIT_URL"))?;
+        ensure!(
+            matches!(uri.scheme_str(), Some("ws" | "wss"))
+                && uri.host().is_some_and(|host| !host.is_empty())
+                && !self.livekit_url.contains('@')
+                && uri.query().is_none(),
+            "LIVEKIT_URL должен быть адресом ws:// или wss:// без учётных данных"
+        );
+        if self.profile == Profile::Production {
+            ensure!(
+                uri.scheme_str() == Some("wss"),
+                "Для production нужен LIVEKIT_URL с wss://"
+            );
+            ensure!(
+                self.api_key.trim() != "devkey",
+                "Замените тестовый LIVEKIT_API_KEY"
+            );
+            ensure!(
+                self.api_secret.trim().len() >= 32,
+                "Для production нужен LIVEKIT_API_SECRET длиной от 32 байт"
+            );
+        }
+        if let Some(dir) = &self.web_dir {
+            ensure!(
+                !dir.join(".env").exists() && !dir.join(".env.production").exists(),
+                "WEB_DIR не должен содержать файлы конфигурации сервера"
+            );
+        }
+        Ok(())
     }
 }
 
-/// Include the missing variable name in the startup error.
 fn required(key: &str) -> anyhow::Result<String> {
-    std::env::var(key).with_context(|| format!("переменная {key} не задана (см. .env.example)"))
+    std::env::var(key)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .with_context(|| format!("Переменная {key} не задана"))
 }
 
-/// Use the default only when the variable is missing. An empty value can be meaningful.
 fn optional(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
 }
 
-/// An empty WEB_DIR disables static files. Support older installations that used WEB_DIR=web.
+/// Serve the Vite build for both legacy defaults. Empty WEB_DIR still disables static files.
 fn client_dir(value: &str, env_file: Option<&Path>) -> Option<PathBuf> {
     if value.is_empty() {
         return None;
     }
     let root = env_file.and_then(Path::parent).unwrap_or(Path::new("."));
-    let dir = root.join(value);
-    if Path::new(value) == Path::new("web") && !dir.exists() {
+    let path = Path::new(value);
+    if path == Path::new("web") || path == Path::new("client/web") {
         return Some(root.join(DEFAULT_WEB_DIR));
     }
-    Some(dir)
+    Some(root.join(path))
 }
 
 #[cfg(test)]
@@ -63,7 +140,7 @@ mod tests {
         let env = Some(Path::new("project/.env"));
         assert_eq!(
             client_dir(DEFAULT_WEB_DIR, env),
-            Some(PathBuf::from("project/client/web"))
+            Some(PathBuf::from("project/client/dist"))
         );
         assert_eq!(
             client_dir("frontend/dist", env),
@@ -74,11 +151,80 @@ mod tests {
     #[test]
     fn legacy_web_dir_uses_moved_client() {
         let env = Some(Path::new("project/.env"));
-        assert_eq!(client_dir("web", env), client_dir(DEFAULT_WEB_DIR, env));
+        for value in ["web", "client/web"] {
+            assert_eq!(client_dir(value, env), client_dir(DEFAULT_WEB_DIR, env));
+        }
+        let custom = std::env::current_dir().unwrap().join("custom/web");
+        assert_eq!(client_dir(custom.to_str().unwrap(), env), Some(custom));
     }
 
     #[test]
     fn blank_web_dir_disables_static_files() {
         assert_eq!(client_dir("", None), None);
+    }
+
+    fn sample() -> Config {
+        Config {
+            profile: Profile::Development,
+            livekit_url: "wss://livekit.example.test".into(),
+            api_key: "test-key".into(),
+            api_secret: "test-only-signing-key-with-32-bytes".into(),
+            server_addr: "127.0.0.1:0".into(),
+            web_dir: None,
+        }
+    }
+
+    #[test]
+    fn production_has_a_separate_settings_file() {
+        assert_eq!(Profile::parse("development").unwrap().filename(), ".env");
+        assert_eq!(
+            Profile::parse("production").unwrap().filename(),
+            ".env.production"
+        );
+        assert!(Profile::parse("prodution").is_err());
+    }
+
+    #[test]
+    fn livekit_must_be_a_websocket_endpoint_without_credentials() {
+        for url in [
+            "https://example.test",
+            "ws://",
+            "wss://key@example.test",
+            "wss://example.test?token=x",
+        ] {
+            let config = Config {
+                livekit_url: url.into(),
+                ..sample()
+            };
+            assert!(config.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn development_defaults_are_not_valid_in_production() {
+        Config {
+            profile: Profile::Production,
+            ..sample()
+        }
+        .validate()
+        .unwrap();
+        for mut config in [
+            Config {
+                livekit_url: "ws://localhost:7880".into(),
+                ..sample()
+            },
+            Config {
+                api_key: "devkey".into(),
+                ..sample()
+            },
+            Config {
+                api_secret: "secret".into(),
+                ..sample()
+            },
+        ] {
+            config.validate().unwrap();
+            config.profile = Profile::Production;
+            assert!(config.validate().is_err());
+        }
     }
 }

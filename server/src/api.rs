@@ -5,16 +5,38 @@ use std::sync::Arc;
 use axum::{
     Json, Router,
     extract::{Query, State},
-    http::StatusCode,
+    http::{HeaderValue, Method, StatusCode, header},
+    response::IntoResponse,
     routing::get,
 };
 use serde::{Deserialize, Serialize};
+use tower_http::cors::CorsLayer;
 
-use crate::{config::Config, token};
+use crate::{
+    config::{Config, Profile},
+    token,
+};
 
 pub fn routes(config: Arc<Config>) -> Router {
+    // Restrict cross-origin reads to the packaged app and the local Vite dev server.
+    // Same-origin web clients do not require a CORS grant.
+    let mut origins = vec![
+        HeaderValue::from_static("http://tauri.localhost"),
+        HeaderValue::from_static("https://tauri.localhost"),
+        HeaderValue::from_static("tauri://localhost"),
+    ];
+    if config.profile == Profile::Development {
+        origins.extend([
+            HeaderValue::from_static("http://127.0.0.1:1420"),
+            HeaderValue::from_static("http://localhost:1420"),
+        ]);
+    }
+
+    let cors = CorsLayer::new()
+        .allow_methods([Method::GET])
+        .allow_origin(origins);
     Router::new()
-        .route("/api/token", get(get_token))
+        .route("/api/token", get(get_token).layer(cors))
         .with_state(config)
 }
 
@@ -39,7 +61,7 @@ type ApiError = (StatusCode, String);
 async fn get_token(
     State(config): State<Arc<Config>>,
     Query(q): Query<TokenQuery>,
-) -> Result<Json<TokenResponse>, ApiError> {
+) -> Result<impl IntoResponse, ApiError> {
     let room = q.room.trim();
     let name = q.name.trim();
 
@@ -60,14 +82,21 @@ async fn get_token(
         )
     })?;
 
-    tracing::info!("выдан токен: «{name}» → комната «{room}»");
+    tracing::info!("выдан токен LiveKit");
 
-    Ok(Json(TokenResponse {
-        token,
-        url: config.livekit_url.clone(),
-    }))
+    // Each response contains credentials for one participant and must not be cached.
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(TokenResponse {
+            token,
+            url: config.livekit_url.clone(),
+        }),
+    ))
 }
 
 fn bad_request(msg: &str) -> ApiError {
     (StatusCode::BAD_REQUEST, msg.to_string())
 }
+
+#[cfg(test)]
+mod tests;
