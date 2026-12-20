@@ -1,0 +1,87 @@
+import { UsersRound } from "lucide-react";
+import { RoomScene } from "./RoomScene";
+import { RoomSwitcher } from "./RoomSwitcher";
+import { CallControls } from "../voice/components/CallControls";
+import { ParticipantList } from "../voice/components/ParticipantList";
+import { Avatar } from "../../shared/Avatar";
+import { isMicEnabled, type VoiceCall } from "../../voice";
+
+interface CallPanelProps {
+  call: VoiceCall;
+  busy: boolean;
+  reconnecting: boolean;
+  onMic: (enabled: boolean) => void;
+  onAudio: (deafened: boolean) => void;
+  onVolumeChange: (id: string, value: number) => void;
+  onRetryPlayback: () => void;
+  onSwitch: (target: string) => void;
+  onLeave: () => void;
+}
+
+export function CallPanel({
+  call,
+  busy,
+  reconnecting,
+  onMic,
+  onAudio,
+  onVolumeChange,
+  onRetryPlayback,
+  onSwitch,
+  onLeave,
+}: CallPanelProps) {
+  const micOn = isMicEnabled(call);
+  const disabled = busy || reconnecting;
+  return (
+    <div id="call-panel">
+      <RoomScene
+        title={call.room}
+        subtitle={
+          <>
+            <UsersRound size={16} /> {call.members.length} в комнате
+          </>
+        }
+        status={
+          <span role="status" className={reconnecting ? "connected reconnecting" : "connected"}>
+            {reconnecting ? "Переподключение…" : "На связи"}
+          </span>
+        }
+        controls={
+          <CallControls
+            disabled={disabled}
+            micOn={micOn}
+            deafened={call.deafened}
+            onMic={() => onMic(!micOn)}
+            onAudio={() => onAudio(!call.deafened)}
+            onLeave={onLeave}
+          />
+        }
+      >
+        <ParticipantList members={call.members} onVolumeChange={onVolumeChange} />
+      </RoomScene>
+      {call.playbackBlocked && (
+        <div className="playback-warning" role="status">
+          <span>Воспроизведение звука приостановлено.</span>
+          <button type="button" disabled={disabled} onClick={onRetryPlayback}>
+            Запустить звук
+          </button>
+        </div>
+      )}
+      <div className="section-title">
+        <h2>Ваш звонок</h2>
+        {call.members.length > 1 && <span>Нажмите на аватар друга, чтобы изменить громкость</span>}
+      </div>
+      <div className="info-cards">
+        <div className="info-card">
+          <Avatar name={call.name} />
+          <div className="card-copy">
+            <span>
+              {call.deafened ? "Звук выключен" : micOn ? "Микрофон включён" : "Микрофон выключен"}
+            </span>
+            <strong title={call.name}>{call.name}</strong>
+          </div>
+        </div>
+        <RoomSwitcher room={call.room} disabled={disabled} onSwitch={onSwitch} />
+      </div>
+    </div>
+  );
+}

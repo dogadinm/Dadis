@@ -1,30 +1,16 @@
-import { ArrowRight, Hash, Headphones, LoaderCircle, UserRound } from "lucide-react";
-
-function AudioMark() {
-  const bars = [5, 10, 7, 17, 26, 13, 9, 20, 33, 18, 8, 14, 25, 40, 58, 34, 16, 29, 47, 19, 9, 13];
-  return (
-    <div className="audio-mark" aria-hidden="true">
-      <svg viewBox="0 0 360 64" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-        {bars.map((height, i) => (
-          <path
-            key={i}
-            opacity={(i + 2) / 30}
-            d={`M${8 + i * 6} ${32 - height / 2}v${height} M${352 - i * 6} ${32 - height / 2}v${height}`}
-          />
-        ))}
-      </svg>
-      <div>
-        <Headphones size={33} strokeWidth={1.8} />
-      </div>
-    </div>
-  );
-}
+import { Headphones, LoaderCircle, Mic, MicOff, Pencil, UserRound } from "lucide-react";
+import { trimJoinValue } from "../../shared/validation";
+import { Avatar } from "../../shared/Avatar";
+import night from "../../shared/art/night.svg";
+import { RoomScene } from "./RoomScene";
 
 interface JoinFormProps {
   name: string;
   room: string;
   joining: boolean;
   leaving: boolean;
+  micOn: boolean;
+  onMic: () => void;
   onNameChange: (value: string) => void;
   onRoomChange: (value: string) => void;
   onJoin: () => void;
@@ -36,12 +22,17 @@ export function JoinForm({
   room,
   joining,
   leaving,
+  micOn,
+  onMic,
   onNameChange,
   onRoomChange,
   onJoin,
   onCancel,
 }: JoinFormProps) {
   const pending = joining || leaving;
+  const displayName = trimJoinValue(name);
+  const title = trimJoinValue(room);
+  const micLabel = micOn ? "Выключить микрофон перед входом" : "Включить микрофон перед входом";
   return (
     <form
       id="join-form"
@@ -50,58 +41,98 @@ export function JoinForm({
         if (!pending) onJoin();
       }}
     >
-      <AudioMark />
-      <h1>Вход в комнату</h1>
-      <p className="hint">Для звонка укажите ту же комнату, что и друзья.</p>
-      <label htmlFor="name">Ваше имя</label>
-      <div className="input-wrap">
-        <UserRound size={18} />
-        <input
-          id="name"
-          className="field"
-          type="text"
-          required
-          placeholder="Как вас называть?"
-          autoComplete="off"
-          disabled={pending}
-          value={name}
-          onChange={(e) => onNameChange(e.target.value)}
-        />
+      <RoomScene
+        title={title || "Новая комната"}
+        subtitle={
+          <>
+            <Headphones size={16} /> Голосовая комната
+          </>
+        }
+        controls={
+          <>
+            {!pending && (
+              <button
+                id="join-mic"
+                type="button"
+                className={micOn ? "round" : "round off"}
+                aria-pressed={micOn}
+                aria-label={micLabel}
+                title={micLabel}
+                onClick={onMic}
+              >
+                {micOn ? <Mic /> : <MicOff />}
+              </button>
+            )}
+            <button type="submit" className="primary" disabled={pending}>
+              {pending ? (
+                <>
+                  <LoaderCircle className="spinner" size={19} />
+                  {joining ? "Подключаемся…" : "Выходим…"}
+                </>
+              ) : (
+                <>
+                  <Headphones size={20} />
+                  Присоединиться
+                </>
+              )}
+            </button>
+            {joining && (
+              <button type="button" id="cancel-join" onClick={onCancel}>
+                Отмена
+              </button>
+            )}
+          </>
+        }
+      >
+        <div className="players">
+          <div className="player">
+            <Avatar name={displayName} />
+            <span className="name-tag" title={displayName}>
+              {!micOn && <MicOff size={14} />}
+              <span>{displayName || "Вы"}</span>
+            </span>
+          </div>
+        </div>
+      </RoomScene>
+      <div className="section-title">
+        <h2>Вход в комнату</h2>
+        <span>Введите то же название, что и друзья</span>
       </div>
-      <label htmlFor="room">Комната</label>
-      <div className="input-wrap">
-        <Hash size={18} />
-        <input
-          id="room"
-          className="field"
-          type="text"
-          required
-          placeholder="Название комнаты"
-          autoComplete="off"
-          disabled={pending}
-          value={room}
-          onChange={(e) => onRoomChange(e.target.value)}
-        />
-      </div>
-      <div className="join-actions">
-        <button type="submit" className="primary" disabled={pending}>
-          {pending ? (
-            <>
-              <LoaderCircle className="spinner" size={18} />
-              {joining ? "Подключаемся…" : "Выходим…"}
-            </>
-          ) : (
-            <>
-              Подключиться
-              <ArrowRight size={19} />
-            </>
-          )}
-        </button>
-        {joining && (
-          <button type="button" id="cancel-join" onClick={onCancel}>
-            Отмена
-          </button>
-        )}
+      <div className="info-cards">
+        <label className="info-card">
+          <span className="user-icon">
+            <UserRound size={23} />
+          </span>
+          <span className="card-copy">
+            <span>Ваше имя</span>
+            <input
+              id="name"
+              required
+              placeholder="Как вас называть?"
+              autoComplete="off"
+              disabled={pending}
+              value={name}
+              onChange={(e) => onNameChange(e.target.value)}
+            />
+          </span>
+          <Pencil size={16} />
+        </label>
+        <label className="info-card">
+          <img src={night} alt="" />
+          <span className="card-copy">
+            <span>Комната</span>
+            <input
+              id="room"
+              required
+              placeholder="Название комнаты"
+              autoComplete="off"
+              disabled={pending}
+              value={room}
+              onChange={(e) => onRoomChange(e.target.value)}
+            />
+          </span>
+          <Pencil size={16} />
+        </label>
       </div>
     </form>
   );

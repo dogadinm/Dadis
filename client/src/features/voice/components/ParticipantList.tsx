@@ -1,35 +1,28 @@
-import { Hash, Users } from "lucide-react";
+import { groupPortraits } from "../../../shared/Avatar";
 import type { ParticipantInfo } from "../../../voice";
 import { Participant } from "./Participant";
 
 interface ParticipantListProps {
-  room: string;
   members: readonly ParticipantInfo[];
   onVolumeChange: (id: string, volume: number) => void;
 }
 
-export function ParticipantList({ room, members, onVolumeChange }: ParticipantListProps) {
+export function ParticipantList({ members, onVolumeChange }: ParticipantListProps) {
+  const images = groupPortraits(members.map((user) => user.name));
   return (
-    <>
-      <div className="room-heading">
-        <Hash size={27} />
-        <h1 id="room-title" title={room}>
-          {room}
-        </h1>
-        <span className="count">
-          <Users size={16} />
-          {members.length}
-        </span>
-      </div>
-      <ul id="participants" aria-label="Участники">
-        {members.map((user) => (
-          <Participant
-            key={user.id}
-            user={user}
-            onVolumeChange={(volume) => onVolumeChange(user.id, volume)}
-          />
-        ))}
-      </ul>
-    </>
+    <ul
+      className={members.length > 4 ? "players many" : "players"}
+      id="participants"
+      aria-label="Участники"
+    >
+      {members.map((user, index) => (
+        <Participant
+          key={user.id}
+          user={user}
+          image={images[index]}
+          onVolumeChange={(volume) => onVolumeChange(user.id, volume)}
+        />
+      ))}
+    </ul>
   );
 }

@@ -1,8 +1,8 @@
-import type { ClientSettings, SettingsStore } from "../features/settings/SettingsStore";
+import type { Accent, ClientSettings, SettingsStore } from "../features/settings/SettingsStore";
 import { normalizeServerUrl } from "../shared/serverUrl";
 import { trimJoinValue } from "../shared/validation";
 
-const keys = { server: "dadis-server", room: "dadis-room", name: "vc-name" };
+const keys = { server: "dadis-server", room: "dadis-room", name: "vc-name", accent: "dadis-accent" };
 
 function read(key: string) {
   try {
@@ -28,11 +28,17 @@ export class LocalSettingsStore implements SettingsStore {
   }
 
   load(): ClientSettings {
+    const accent = read(keys.accent);
     return {
       server: this.loadServer(),
+      accent: accent === "mint" || accent === "sky" ? accent : "lilac",
       room: read(keys.room) ?? "игры",
       name: read(keys.name) ?? "",
     };
+  }
+
+  saveAccent(accent: Accent) {
+    save(keys.accent, accent);
   }
 
   saveServer(server: string) {

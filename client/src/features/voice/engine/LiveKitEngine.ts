@@ -1,5 +1,5 @@
 import type { Room } from "livekit-client";
-import { VoiceError, type VoiceEngine, type VoiceEvents } from "../../../voice";
+import { VoiceError, type VoiceEngine, type VoiceEvents, type VoiceJoinOptions } from "../../../voice";
 import { RemoteAudio } from "./RemoteAudio";
 
 export class LiveKitEngine implements VoiceEngine {
@@ -13,7 +13,7 @@ export class LiveKitEngine implements VoiceEngine {
     this.events = events;
   }
 
-  async join(url: string, token: string) {
+  async join(url: string, token: string, { micEnabled }: VoiceJoinOptions = { micEnabled: true }) {
     const sdk = await import("livekit-client");
     if (this.closed) return;
 
@@ -29,7 +29,7 @@ export class LiveKitEngine implements VoiceEngine {
     await room.connect(url, token);
     if (this.closed) return;
 
-    await this.setMicEnabled(true);
+    if (micEnabled) await this.setMicEnabled(true);
     if (this.closed) return;
     try {
       await room.startAudio();
@@ -102,6 +102,8 @@ export class LiveKitEngine implements VoiceEngine {
       })
       .on(RoomEvent.TrackMuted, update)
       .on(RoomEvent.TrackUnmuted, update)
+      .on(RoomEvent.TrackPublished, update)
+      .on(RoomEvent.TrackUnpublished, update)
       .on(RoomEvent.LocalTrackPublished, update)
       .on(RoomEvent.LocalTrackUnpublished, update)
       .on(RoomEvent.ActiveSpeakersChanged, update)

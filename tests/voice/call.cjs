@@ -6,6 +6,7 @@ const url = new URL(process.argv[2] || "http://127.0.0.1:3000/");
 assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
 const room = "test-" + Date.now();
 const submit = "#join-form button[type=submit]";
+const remote = "#participants li:has(.participant-button)";
 
 async function client(browser, name) {
   const page = await browser.newPage();
@@ -116,6 +117,68 @@ async function leave(page) {
   await page.waitForFunction(() => !document.querySelector("audio"));
 }
 
+async function waitForRemoteMic(page, enabled) {
+  const label = enabled ? "Микрофон включён" : "Микрофон выключен";
+  await page.locator(`${remote} [aria-label="${label}"]`).waitFor({
+    state: enabled ? "attached" : "visible",
+  });
+}
+
+async function switchRooms(page, peer) {
+  const change = page.getByRole("button", { name: /Сменить комнату/ });
+  const next = room + "-next";
+  await page.click("#mic-btn");
+  await waitForRemoteMic(peer, false);
+  const captures = await page.evaluate(() => window.captureRequests);
+  await page.click(".server-toggle");
+  assert.ok(await page.isDisabled("#server-url"));
+  await page.getByRole("button", { name: "Мята" }).click();
+  await page.getByRole("button", { name: "Сохранить" }).click();
+  await change.click();
+  await page.fill("#next-room", " " + room + " ");
+  assert.ok(await page.getByRole("button", { name: "Перейти" }).isDisabled());
+  await page.keyboard.press("Escape");
+  await sound(page);
+  await waitForRemoteMic(peer, false);
+
+  await change.click();
+  await page.fill("#next-room", next);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction((name) =>
+    document.querySelector("#call-panel #room-title")?.textContent === name, next);
+  await peer.waitForFunction(() => document.querySelectorAll("#participants li").length === 1);
+  assert.equal(await page.locator("#participants li").count(), 1);
+  assert.equal(await page.locator("#mic-btn").getAttribute("aria-pressed"), "false");
+  assert.equal(await page.evaluate(() => window.captureRequests), captures);
+  await leave(page);
+  await page.reload();
+  assert.equal(await page.inputValue("#room"), next);
+  assert.equal(await page.locator(".app").getAttribute("data-accent"), "mint");
+  console.log("PASS: settings and canceled switch kept the call, confirmed switch preserved mute");
+}
+
+async function joinMuted(browser, peer) {
+  const listener = await client(browser, "Carol");
+  try {
+    const mic = listener.locator("#join-mic");
+    assert.equal(await mic.getAttribute("aria-pressed"), "true");
+    await mic.click();
+    assert.equal(await mic.getAttribute("aria-pressed"), "false");
+    await join(listener);
+
+    await Promise.all([sound(listener), waitForRemoteMic(peer, false)]);
+    assert.equal(await listener.locator("#mic-btn").getAttribute("aria-pressed"), "false");
+    assert.equal(await listener.evaluate(() => window.captureRequests), 0, "Muted join requested capture");
+    await listener.click("#mic-btn");
+    await Promise.all([sound(peer), waitForRemoteMic(peer, true)]);
+    assert.ok(await listener.evaluate(() => window.captureRequests > 0));
+    console.log("PASS: received audio without opening the microphone, then enabled it and transmitted");
+    await switchRooms(listener, peer);
+  } finally {
+    await listener.close();
+  }
+}
+
 async function retryBlockedPlayback(page) {
   await page.evaluate(() => { window.blockPlayback = true; });
   await join(page);
@@ -142,10 +205,15 @@ async function test(browser, desktop) {
   console.log("PASS: audio received in both directions");
 
   await a.click("#mic-btn");
-  await b.waitForSelector('#participants li:has(input[type=range]) [aria-label="Микрофон выключен"]');
+  await waitForRemoteMic(b, false);
   await a.click("#mic-btn");
-  await b.waitForSelector('#participants li:has(input[type=range]) [aria-label="Микрофон включён"]', { state: "attached" });
-  await a.locator('input[type="range"]').fill("35");
+  await waitForRemoteMic(b, true);
+  const participant = a.locator(remote);
+  await participant.locator(".participant-button").click();
+  const dialog = participant.locator("dialog");
+  await dialog.getByRole("slider").fill("35");
+  await a.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
   await volume(a, 0.35);
   await a.click("#deaf-btn");
   await volume(a, 0);
@@ -185,6 +253,8 @@ async function test(browser, desktop) {
   console.log("PASS: signaling reconnected and audio received after simulated outage");
 
   await leave(a);
+  await b.waitForFunction(() => document.querySelectorAll("#participants li").length === 1);
+  await joinMuted(browser, b);
   await leave(b);
   console.log("PASS: both clients disconnected cleanly");
 }

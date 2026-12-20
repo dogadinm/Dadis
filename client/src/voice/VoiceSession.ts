@@ -1,5 +1,5 @@
 import type { RoomAccessProvider } from "./RoomAccessProvider";
-import type { CreateVoiceEngine, VoiceEngine, VoiceSnapshot } from "./VoiceEngine";
+import type { CreateVoiceEngine, VoiceEngine, VoiceJoinOptions, VoiceSnapshot } from "./VoiceEngine";
 import { VoiceError } from "./VoiceError";
 
 export interface VoiceSessionOptions {
@@ -57,7 +57,11 @@ export class VoiceSession {
     if (this.state.error) this.update({ ...this.state, error: null });
   }
 
-  async join(room: string, name: string): Promise<boolean> {
+  async join(
+    room: string,
+    name: string,
+    { micEnabled }: VoiceJoinOptions = { micEnabled: true },
+  ): Promise<boolean> {
     if (this.current) return false;
     const attempt: Attempt = { controller: new AbortController() };
     const { signal } = attempt.controller;
@@ -71,7 +75,7 @@ export class VoiceSession {
 
       const engine = this.createEngine(attempt, access.room, access.name);
       attempt.engine = engine;
-      await engine.join(access.url, access.token);
+      await engine.join(access.url, access.token, { micEnabled });
       signal.throwIfAborted();
       if (!this.state.call) throw new VoiceError("connection");
       return true;

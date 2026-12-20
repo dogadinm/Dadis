@@ -1,12 +1,17 @@
 import { useRef, useState, type FormEvent } from "react";
-import { ChevronDown, Server, X } from "lucide-react";
+import { Settings, X } from "lucide-react";
 import { normalizeServerUrl, ServerUrlError, type ServerUrlErrorKind } from "../../shared/serverUrl";
+import type { Accent } from "./SettingsStore";
 
 interface ServerSettingsProps {
   server: string;
   defaultServer: string;
-  onSave: (value: string) => void;
+  accent: Accent;
+  locked: boolean;
+  onSave: (value: string, accent: Accent) => void;
 }
+
+const colors = { lilac: "Сирень", mint: "Мята", sky: "Небо" } as const;
 
 const addressErrors: Record<ServerUrlErrorKind, string> = {
   invalidAddress: "Укажите полный адрес сервера, например https://voice.example.org",
@@ -14,19 +19,22 @@ const addressErrors: Record<ServerUrlErrorKind, string> = {
   notOrigin: "Укажите только адрес сервера и порт без пути и параметров.",
 };
 
-export function ServerSettings({ server, defaultServer, onSave }: ServerSettingsProps) {
+export function ServerSettings({ server, defaultServer, accent, locked, onSave }: ServerSettingsProps) {
   const modal = useRef<HTMLDialogElement>(null);
   const [address, setAddress] = useState(server);
+  const [color, setColor] = useState(accent);
   const [error, setError] = useState("");
 
   function submit(e: FormEvent) {
     e.preventDefault();
     try {
-      onSave(normalizeServerUrl(address));
+      onSave(locked ? server : normalizeServerUrl(address), color);
       modal.current?.close();
     } catch (reason) {
       setError(
-        reason instanceof ServerUrlError ? addressErrors[reason.kind] : "Не удалось сохранить адрес.",
+        reason instanceof ServerUrlError
+          ? addressErrors[reason.kind]
+          : "Не удалось сохранить настройки.",
       );
     }
   }
@@ -37,21 +45,22 @@ export function ServerSettings({ server, defaultServer, onSave }: ServerSettings
         className="server-toggle"
         type="button"
         aria-haspopup="dialog"
-        title="Настроить сервер"
+        title="Настройки"
+        aria-label="Настройки"
         onClick={() => {
           setAddress(server);
+          setColor(accent);
           setError("");
           modal.current?.showModal();
         }}
       >
-        <Server size={15} />
         <span>{server.replace(/^https?:\/\//, "")}</span>
-        <ChevronDown size={15} />
+        <Settings size={19} />
       </button>
       <dialog ref={modal} aria-labelledby="server-title">
         <form onSubmit={submit}>
           <div className="dialog-heading">
-            <h2 id="server-title">Сервер Dadis</h2>
+            <h2 id="server-title">Настройки</h2>
             <button
               type="button"
               className="close"
@@ -68,6 +77,7 @@ export function ServerSettings({ server, defaultServer, onSave }: ServerSettings
             inputMode="url"
             required
             spellCheck={false}
+            disabled={locked}
             autoComplete="off"
             value={address}
             onChange={(e) => {
@@ -75,17 +85,35 @@ export function ServerSettings({ server, defaultServer, onSave }: ServerSettings
               setError("");
             }}
           />
+          {locked && <p className="help">Адрес можно изменить после выхода из звонка.</p>}
           {error && (
             <p role="alert" className="error">
               {error}
             </p>
           )}
+          <fieldset>
+            <legend>Цвет интерфейса</legend>
+            <div className="swatches">
+              {(Object.keys(colors) as Accent[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={key === color}
+                  data-accent={key}
+                  onClick={() => setColor(key)}
+                >
+                  {colors[key]}
+                </button>
+              ))}
+            </div>
+          </fieldset>
           <div className="dialog-footer">
             <button
               type="button"
               className="reset"
               onClick={() => {
-                setAddress(defaultServer);
+                if (!locked) setAddress(defaultServer);
+                setColor("lilac");
                 setError("");
               }}
             >

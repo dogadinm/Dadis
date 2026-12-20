@@ -22,14 +22,17 @@ vi.mock("livekit-client", () => ({
 function setup() {
   const handlers = new Map<string, (...args: unknown[]) => void>();
   const track = { stop: vi.fn() };
-  const mic = vi.fn(async () => ({ track }));
+  const mic = vi.fn(async (enabled: boolean) => {
+    room.localParticipant.isMicrophoneEnabled = enabled;
+    return { track };
+  });
   const room = {
     connect: vi.fn(),
     disconnect: vi.fn(),
     startAudio: vi.fn(),
     state: "connected",
     canPlaybackAudio: true,
-    localParticipant: { identity: "me", isMicrophoneEnabled: true, setMicrophoneEnabled: mic },
+    localParticipant: { identity: "me", isMicrophoneEnabled: false, setMicrophoneEnabled: mic },
     remoteParticipants: new Map(),
     on(event: string, handler: (...args: unknown[]) => void) {
       handlers.set(event, handler);
@@ -58,6 +61,32 @@ it("cancels before the lazy SDK import completes", async () => {
   expect(room.connect).not.toHaveBeenCalled();
   expect(mic).not.toHaveBeenCalled();
   expect(onChange).not.toHaveBeenCalled();
+});
+
+it("starts playback without touching the microphone until an explicit unmute", async () => {
+  const { engine, room, mic, snapshot } = setup();
+  await engine.join("wss://media.test", "token", { micEnabled: false });
+  expect(room.startAudio).toHaveBeenCalledOnce();
+  expect(mic).not.toHaveBeenCalled();
+  expect(snapshot()?.members[0].micOn).toBe(false);
+
+  await engine.setMicEnabled(true);
+  expect(mic).toHaveBeenCalledExactlyOnceWith(true);
+  expect(snapshot()?.members[0].micOn).toBe(true);
+});
+
+it("shows a remote microphone first published after a listen-only join", async () => {
+  const { room, join, snapshot } = setup();
+  const remote = { identity: "friend", isMicrophoneEnabled: false };
+  room.remoteParticipants.set(remote.identity, remote);
+  await join();
+  expect(snapshot()?.members[1].micOn).toBe(false);
+  remote.isMicrophoneEnabled = true;
+  room.emit("TrackPublished");
+  expect(snapshot()?.members[1].micOn).toBe(true);
+  remote.isMicrophoneEnabled = false;
+  room.emit("TrackUnpublished");
+  expect(snapshot()?.members[1].micOn).toBe(false);
 });
 
 it("stops a microphone granted after leaving during the permission prompt", async () => {

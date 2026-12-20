@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { people, me, type Person } from "./model";
-import { Landscape } from "./art/Landscape";
+import { Landscape } from "../src/shared/art/Landscape";
 import { IconButton, Avatar, Wave } from "./ui";
 
 export interface Sound {

@@ -5,6 +5,7 @@ export type {
   ParticipantInfo,
   VoiceEngine,
   VoiceEvents,
+  VoiceJoinOptions,
   VoiceSnapshot,
 } from "./VoiceEngine";
 export type { RoomAccessProvider, RoomAccess } from "./RoomAccessProvider";

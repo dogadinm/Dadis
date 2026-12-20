@@ -23,10 +23,17 @@ function setup() {
 
 it("retains v0.2 keys across instances and saves normalized settings", () => {
   const { store } = setup();
-  expect(store.load()).toEqual({ name: "Саша", room: "друзья", server: "https://old.example.org" });
+  expect(store.load()).toEqual({
+    accent: "lilac",
+    name: "Саша",
+    room: "друзья",
+    server: "https://old.example.org",
+  });
   store.saveServer("https://new.example.org/");
+  store.saveAccent("mint");
   store.saveLastRoom(" команда\u0085", "\u0085Лена ");
   expect(new LocalSettingsStore(fallback).load()).toEqual({
+    accent: "mint",
     name: "Лена",
     room: "команда",
     server: "https://new.example.org",
@@ -38,7 +45,8 @@ it("uses the supplied default for invalid saved URLs and preserves valid setting
   expect(() => store.saveServer("http://outside.test")).toThrow(ServerUrlError);
   expect(store.load().server).toBe("https://old.example.org");
   values.set("dadis-server", "http://outside.test");
-  expect(store.load()).toEqual({ name: "Саша", room: "друзья", server: fallback });
+  values.set("dadis-accent", "unknown");
+  expect(store.load()).toEqual({ accent: "lilac", name: "Саша", room: "друзья", server: fallback });
 });
 
 it("allows calls with defaults when storage is disabled", () => {
@@ -47,7 +55,7 @@ it("allows calls with defaults when storage is disabled", () => {
   }
   vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked });
   const store = new LocalSettingsStore(fallback);
-  expect(store.load()).toEqual({ server: fallback, room: "игры", name: "" });
+  expect(store.load()).toEqual({ accent: "lilac", server: fallback, room: "игры", name: "" });
   expect(() => store.saveServer("https://voice.example.org")).not.toThrow();
   expect(() => store.saveLastRoom("команда", "Лена")).not.toThrow();
 });

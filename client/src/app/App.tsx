@@ -1,29 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CallPanel } from "../features/rooms/CallPanel";
 import { JoinForm } from "../features/rooms/JoinForm";
 import { ServerSettings } from "../features/settings/ServerSettings";
-import { CallControls } from "../features/voice/components/CallControls";
-import { ParticipantList } from "../features/voice/components/ParticipantList";
-import type { SettingsStore } from "../features/settings/SettingsStore";
+import type { Accent, SettingsStore } from "../features/settings/SettingsStore";
 import { useVoiceSession } from "../features/voice/hooks/useVoiceSession";
 import { isMicEnabled, type VoiceSession } from "../voice";
 import { errorMessage } from "./voiceMessages";
-
-function Brand() {
-  return (
-    <div className="brand">
-      <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
-        <rect width="32" height="32" rx="10" fill="currentColor" />
-        <path
-          d="M6 14v4 M11 10v12 M16 6v20 M21 11v10 M26 13.5v5"
-          stroke="#151327"
-          strokeWidth="2.7"
-          strokeLinecap="round"
-        />
-      </svg>
-      Dadis
-    </div>
-  );
-}
 
 interface AppProps {
   defaultServer: string;
@@ -33,66 +15,98 @@ interface AppProps {
 
 export default function App({ defaultServer, settingsStore, createSession }: AppProps) {
   const [settings, setSettings] = useState(() => settingsStore.load());
-  const { server, name, room } = settings;
+  const { server, name, room, accent } = settings;
   const [session, setSession] = useState(() => createSession(server));
+  const [startMic, setStartMic] = useState(true);
   const { call, phase, busy, error } = useVoiceSession(session);
   const micOn = isMicEnabled(call);
-  const reconnecting = phase === "reconnecting";
+  const switching = useRef(false);
 
-  function changeServer(value: string) {
-    settingsStore.saveServer(value);
-    setSettings({ ...settings, server: value });
-    setSession(createSession(value));
+  useEffect(
+    () => () => {
+      // A pending room switch must never start capture after the owner has unmounted.
+      switching.current = false;
+    },
+    [session],
+  );
+
+  function changeSettings(address: string, color: Accent) {
+    if (server !== address && phase === "disconnected") {
+      settingsStore.saveServer(address);
+      setSession(createSession(address));
+    }
+    settingsStore.saveAccent(color);
+    setSettings({ ...settings, accent: color, server: phase === "disconnected" ? address : server });
   }
 
-  async function join() {
-    if (!(await session.join(room, name))) return;
+  function edit(fields: { name: string } | { room: string }) {
+    session.clearError();
+    setSettings({ ...settings, ...fields });
+  }
+
+  async function join(target: string, user: string, micEnabled: boolean) {
+    if (!(await session.join(target, user, { micEnabled }))) return;
     const active = session.getSnapshot().call;
-    if (active) settingsStore.saveLastRoom(active.room, active.name);
+    if (active) {
+      settingsStore.saveLastRoom(active.room, active.name);
+      setSettings((current) => ({ ...current, room: active.room, name: active.name }));
+    }
+  }
+
+  async function switchRoom(target: string) {
+    if (!call || phase !== "connected" || busy || switching.current) return;
+    switching.current = true;
+    setStartMic(micOn);
+    await session.leave();
+    if (!switching.current) return;
+    switching.current = false;
+    if (session.getSnapshot().error) return;
+    setSettings((current) => ({ ...current, room: target }));
+    await join(target, call.name, micOn);
   }
 
   return (
-    <div className="app">
+    <div className="app" data-accent={accent}>
       <header>
-        <Brand />
-        {call && (
-          <span role="status" className={reconnecting ? "connected reconnecting" : "connected"}>
-            {reconnecting ? "Переподключение…" : "На связи"}
-          </span>
-        )}
-        {phase === "disconnected" && (
-          <ServerSettings server={server} defaultServer={defaultServer} onSave={changeServer} />
-        )}
+        <div className="brand">
+          <img src="/dadis.svg" alt="" />
+          Dadis
+        </div>
+        <ServerSettings
+          server={server}
+          defaultServer={defaultServer}
+          accent={accent}
+          locked={phase !== "disconnected"}
+          onSave={changeSettings}
+        />
       </header>
-
       <main>
         {call ? (
-          <section id="call-panel" aria-labelledby="room-title">
-            <ParticipantList
-              room={call.room}
-              members={call.members}
-              onVolumeChange={(id, value) => session.setUserVolume(id, value)}
-            />
-            <CallControls
-              disabled={busy || reconnecting}
-              micOn={micOn}
-              deafened={call.deafened}
-              playbackBlocked={call.playbackBlocked}
-              onMic={() => session.setMicEnabled(!micOn)}
-              onAudio={() => session.setDeafened(!call.deafened)}
-              onRetryPlayback={() => session.retryPlayback()}
-              onLeave={() => session.leave()}
-            />
-          </section>
+          <CallPanel
+            call={call}
+            busy={busy}
+            reconnecting={phase === "reconnecting"}
+            onMic={(enabled) => session.setMicEnabled(enabled)}
+            onAudio={(deafened) => session.setDeafened(deafened)}
+            onVolumeChange={(id, value) => session.setUserVolume(id, value)}
+            onRetryPlayback={() => session.retryPlayback()}
+            onSwitch={switchRoom}
+            onLeave={() => session.leave()}
+          />
         ) : (
           <JoinForm
             name={name}
             room={room}
             joining={phase === "connecting"}
             leaving={phase === "disconnecting"}
-            onNameChange={(value) => setSettings({ ...settings, name: value })}
-            onRoomChange={(value) => setSettings({ ...settings, room: value })}
-            onJoin={join}
+            micOn={startMic}
+            onMic={() => {
+              setStartMic(!startMic);
+              session.clearError();
+            }}
+            onNameChange={(value) => edit({ name: value })}
+            onRoomChange={(value) => edit({ room: value })}
+            onJoin={() => join(room, name, startMic)}
             onCancel={() => session.leave()}
           />
         )}

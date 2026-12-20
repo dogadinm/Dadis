@@ -19,10 +19,15 @@ export interface VoiceEvents {
   onDisconnected(): void;
 }
 
+export interface VoiceJoinOptions {
+  // When false, skip microphone capture entirely until explicitly enabled.
+  readonly micEnabled: boolean;
+}
+
 // One instance owns one connection attempt, including its media and callbacks.
 export interface VoiceEngine {
   // Publish the initial snapshot before resolving a successful join.
-  join(url: string, token: string): Promise<void>;
+  join(url: string, token: string, options?: VoiceJoinOptions): Promise<void>;
   leave(): Promise<void>;
   setMicEnabled(enabled: boolean): Promise<void>;
   setDeafened(deafened: boolean): void;

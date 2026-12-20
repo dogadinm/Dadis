@@ -7,6 +7,7 @@ import {
   type RoomAccessProvider,
   type VoiceEngine,
   type VoiceEvents,
+  type VoiceJoinOptions,
   type VoiceSnapshot,
 } from "./index";
 
@@ -29,7 +30,7 @@ function setup() {
   const request = vi.fn<RoomAccessProvider["request"]>(async (room, name) => accessFor(room, name));
   const connect = vi.fn<VoiceEngine["join"]>().mockResolvedValue(undefined);
   const createEngine = vi.fn((events: VoiceEvents) => {
-    let micOn = true;
+    let micOn = false;
     let deafened = false;
     function publish(phase: VoiceSnapshot["phase"] = "connected") {
       events.onChange({
@@ -41,8 +42,9 @@ function setup() {
     }
     return {
       publish,
-      async join(url: string, token: string) {
-        await connect(url, token);
+      async join(url: string, token: string, options?: VoiceJoinOptions) {
+        await connect(url, token, options);
+        micOn = options?.micEnabled ?? true;
         publish();
       },
       leave: vi.fn(async () => {}),
@@ -70,7 +72,7 @@ it("publishes stable snapshots to subscribers and uses the identity returned by 
   expect(session.getSnapshot()).toBe(initial);
   request.mockResolvedValueOnce(accessFor("lobby", "Alex"));
   expect(await session.join(" lobby ", " Alex ")).toBe(true);
-  expect(connect).toHaveBeenCalledWith("wss://media.test", "test");
+  expect(connect).toHaveBeenCalledWith("wss://media.test", "test", { micEnabled: true });
   expect(listener).toHaveBeenCalled();
   expect(initial.phase).toBe("disconnected");
   expect(session.getSnapshot().call).toMatchObject({ room: "lobby", name: "Alex" });
@@ -80,6 +82,23 @@ it("publishes stable snapshots to subscribers and uses the identity returned by 
   listener.mockClear();
   await session.leave();
   expect(listener).not.toHaveBeenCalled();
+});
+
+it("honors the initial microphone choice throughout a pending join and audio recovery", async () => {
+  const { session, connect, createEngine } = setup();
+  const options = { micEnabled: false };
+  const joining = session.join("lobby", "Alex", options);
+  options.micEnabled = true;
+  expect(await joining).toBe(true);
+  expect(connect).toHaveBeenCalledWith("wss://media.test", "test", { micEnabled: false });
+  const engine = createEngine.mock.results[0].value;
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+  await session.setDeafened(true);
+  await session.setDeafened(false);
+  await session.retryPlayback();
+  expect(engine.setMicEnabled).not.toHaveBeenCalled();
+  await session.setMicEnabled(true);
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(true);
 });
 
 it("aborts pending access and ignores a late grant after joining a different room", async () => {
