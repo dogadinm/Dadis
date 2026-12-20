@@ -1,24 +1,44 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CallPanel } from "../features/rooms/CallPanel";
 import { JoinForm } from "../features/rooms/JoinForm";
 import { ServerSettings } from "../features/settings/ServerSettings";
-import type { Accent, SettingsStore } from "../features/settings/SettingsStore";
+import type { AudioDevices, TalkShortcut } from "../features/settings/AudioDevices";
+import type { Accent, AudioSettings, SettingsStore } from "../features/settings/SettingsStore";
 import { useVoiceSession } from "../features/voice/hooks/useVoiceSession";
 import { isMicEnabled, type VoiceSession } from "../voice";
 import { errorMessage } from "./voiceMessages";
 
 interface AppProps {
+  devices: AudioDevices;
+  shortcut: TalkShortcut;
   defaultServer: string;
   settingsStore: SettingsStore;
   createSession: (server: string) => VoiceSession;
 }
 
-export default function App({ defaultServer, settingsStore, createSession }: AppProps) {
-  const [settings, setSettings] = useState(() => settingsStore.load());
-  const { server, name, room, accent } = settings;
+export default function App({
+  defaultServer,
+  settingsStore,
+  createSession,
+  devices,
+  shortcut,
+}: AppProps) {
+  const [settings, setSettings] = useState(() => {
+    const saved = settingsStore.load();
+    if (devices.supportsOutput) return saved;
+    return { ...saved, audio: { ...saved.audio, outputId: "" } };
+  });
+  const { server, name, room, accent, audio } = settings;
+  const { inputId, outputId, pushToTalk, talkKey } = audio;
   const [session, setSession] = useState(() => createSession(server));
   const [startMic, setStartMic] = useState(true);
   const { call, phase, busy, error } = useVoiceSession(session);
+  const onHold = useCallback(
+    (held: boolean) => {
+      void session.setTalking(held);
+    },
+    [session],
+  );
   const micOn = isMicEnabled(call);
   const switching = useRef(false);
 
@@ -30,13 +50,34 @@ export default function App({ defaultServer, settingsStore, createSession }: App
     [session],
   );
 
-  function changeSettings(address: string, color: Accent) {
-    if (server !== address && phase === "disconnected") {
+  async function changeSettings(address: string, color: Accent, next: AudioSettings) {
+    const state = session.getSnapshot();
+    if (state.phase === "connected" && !state.busy) {
+      // Switching modes must never leave the old open mic transmitting.
+      if (next.pushToTalk && isMicEnabled(state.call)) {
+        await session.setMicEnabled(false);
+        const current = session.getSnapshot();
+        if (current.phase !== "connected" || isMicEnabled(current.call)) return false;
+      }
+      if (inputId !== next.inputId || outputId !== next.outputId) {
+        const applied = await session.setDevices({ inputId: next.inputId, outputId: next.outputId });
+        if (!applied) return false;
+      }
+    } else if (state.phase !== "disconnected") return false;
+    if (server !== address && state.phase === "disconnected") {
       settingsStore.saveServer(address);
       setSession(createSession(address));
     }
     settingsStore.saveAccent(color);
-    setSettings({ ...settings, accent: color, server: phase === "disconnected" ? address : server });
+    settingsStore.saveAudio(next);
+    if (pushToTalk !== next.pushToTalk) setStartMic(false);
+    setSettings((current) => ({
+      ...current,
+      audio: next,
+      accent: color,
+      server: state.phase === "disconnected" ? address : server,
+    }));
+    return true;
   }
 
   function edit(fields: { name: string } | { room: string }) {
@@ -45,7 +86,11 @@ export default function App({ defaultServer, settingsStore, createSession }: App
   }
 
   async function join(target: string, user: string, micEnabled: boolean) {
-    if (!(await session.join(target, user, { micEnabled }))) return;
+    const joined = await session.join(target, user, {
+      micEnabled: !pushToTalk && micEnabled,
+      devices: inputId || outputId ? { inputId, outputId } : undefined,
+    });
+    if (!joined) return;
     const active = session.getSnapshot().call;
     if (active) {
       settingsStore.saveLastRoom(active.room, active.name);
@@ -76,6 +121,11 @@ export default function App({ defaultServer, settingsStore, createSession }: App
           server={server}
           defaultServer={defaultServer}
           accent={accent}
+          audio={audio}
+          devices={devices}
+          globalKey={shortcut.global}
+          micOn={micOn}
+          disabled={busy || (phase !== "disconnected" && phase !== "connected")}
           locked={phase !== "disconnected"}
           onSave={changeSettings}
         />
@@ -83,6 +133,7 @@ export default function App({ defaultServer, settingsStore, createSession }: App
       <main>
         {call ? (
           <CallPanel
+            talk={pushToTalk ? { keyCode: talkKey, shortcut, onHold } : undefined}
             call={call}
             busy={busy}
             reconnecting={phase === "reconnecting"}
@@ -99,7 +150,8 @@ export default function App({ defaultServer, settingsStore, createSession }: App
             room={room}
             joining={phase === "connecting"}
             leaving={phase === "disconnecting"}
-            micOn={startMic}
+            talkKey={pushToTalk ? talkKey : undefined}
+            micOn={!pushToTalk && startMic}
             onMic={() => {
               setStartMic(!startMic);
               session.clearError();

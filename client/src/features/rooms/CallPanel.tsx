@@ -1,12 +1,14 @@
 import { UsersRound } from "lucide-react";
 import { RoomScene } from "./RoomScene";
 import { RoomSwitcher } from "./RoomSwitcher";
+import type { TalkBinding } from "../voice/components/PushToTalkButton";
 import { CallControls } from "../voice/components/CallControls";
 import { ParticipantList } from "../voice/components/ParticipantList";
 import { Avatar } from "../../shared/Avatar";
 import { isMicEnabled, type VoiceCall } from "../../voice";
 
 interface CallPanelProps {
+  talk?: TalkBinding;
   call: VoiceCall;
   busy: boolean;
   reconnecting: boolean;
@@ -20,6 +22,7 @@ interface CallPanelProps {
 
 export function CallPanel({
   call,
+  talk,
   busy,
   reconnecting,
   onMic,
@@ -47,6 +50,7 @@ export function CallPanel({
         }
         controls={
           <CallControls
+            talk={talk}
             disabled={disabled}
             micOn={micOn}
             deafened={call.deafened}
@@ -75,7 +79,13 @@ export function CallPanel({
           <Avatar name={call.name} />
           <div className="card-copy">
             <span>
-              {call.deafened ? "Звук выключен" : micOn ? "Микрофон включён" : "Микрофон выключен"}
+              {call.deafened
+                ? "Звук выключен"
+                : micOn
+                  ? "Микрофон включён"
+                  : talk
+                    ? "Нажми и говори"
+                    : "Микрофон выключен"}
             </span>
             <strong title={call.name}>{call.name}</strong>
           </div>

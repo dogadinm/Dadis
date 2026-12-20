@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { Room as LiveKitRoom } from "livekit-client";
 import { expect, it, vi } from "vitest";
 import { LiveKitEngine } from "./LiveKitEngine";
 import type { VoiceEvents } from "../../../voice";
@@ -29,6 +30,7 @@ function setup() {
   const room = {
     connect: vi.fn(),
     disconnect: vi.fn(),
+    switchActiveDevice: vi.fn<LiveKitRoom["switchActiveDevice"]>().mockResolvedValue(true),
     startAudio: vi.fn(),
     state: "connected",
     canPlaybackAudio: true,
@@ -73,6 +75,100 @@ it("starts playback without touching the microphone until an explicit unmute", a
   await engine.setMicEnabled(true);
   expect(mic).toHaveBeenCalledExactlyOnceWith(true);
   expect(snapshot()?.members[0].micOn).toBe(true);
+});
+
+it("routes audio before connecting and defers listen-only capture until unmute", async () => {
+  const { engine, room, mic } = setup();
+  const devices = { inputId: "usb", outputId: "headphones" };
+  await engine.join("wss://media.test", "token", { micEnabled: false, devices });
+  expect(room.switchActiveDevice.mock.calls).toEqual([
+    ["audiooutput", "headphones"],
+    ["audioinput", "usb"],
+  ]);
+  expect(room.switchActiveDevice.mock.invocationCallOrder[1]).toBeLessThan(
+    room.connect.mock.invocationCallOrder[0],
+  );
+  await engine.setDevices({ ...devices, inputId: "line-in" });
+  expect(room.switchActiveDevice).toHaveBeenLastCalledWith("audioinput", "line-in");
+  expect(mic).not.toHaveBeenCalled();
+  await engine.setMicEnabled(true);
+  expect(mic).toHaveBeenCalledExactlyOnceWith(true);
+});
+
+it("keeps a muted mic off and skips default output on browsers without sink selection", async () => {
+  const { engine, room, mic, snapshot } = setup();
+  const defaults = { inputId: "", outputId: "" };
+  await engine.join("wss://media.test", "token", { micEnabled: true, devices: defaults });
+  expect(room.switchActiveDevice).not.toHaveBeenCalled();
+  await engine.setMicEnabled(false);
+  mic.mockClear();
+  const devices = { ...defaults, inputId: "usb" };
+  await engine.setDevices(devices);
+  await engine.setDevices(devices);
+  // The actual ID can differ from "default" for a successful system-device fallback.
+  room.switchActiveDevice.mockResolvedValueOnce(false);
+  await engine.setDevices(defaults);
+  expect(room.switchActiveDevice.mock.calls).toEqual([
+    ["audioinput", "usb"],
+    ["audioinput", "default", false],
+  ]);
+  expect(mic).not.toHaveBeenCalled();
+  expect(snapshot()?.members[0].micOn).toBe(false);
+});
+
+it("reports an unavailable output before connecting even if rollback fails", async () => {
+  const { engine, room, mic } = setup();
+  const failure = new Error("Output selection unavailable");
+  room.switchActiveDevice.mockRejectedValueOnce(failure).mockRejectedValueOnce(new Error());
+  const devices = { inputId: "usb", outputId: "headphones" };
+  await expect(
+    engine.join("wss://media.test", "token", { micEnabled: true, devices }),
+  ).rejects.toMatchObject({
+    kind: "devices",
+    cause: failure,
+  });
+  expect(room.connect).not.toHaveBeenCalled();
+  expect(mic).not.toHaveBeenCalled();
+});
+
+it("restores both devices after a partial switch and allows retry", async () => {
+  const { engine, room, join, mic } = setup();
+  await join();
+  const devices = { inputId: "usb", outputId: "headphones" };
+  const failure = new DOMException("Device disconnected", "NotFoundError");
+  room.switchActiveDevice.mockResolvedValueOnce(true).mockRejectedValueOnce(failure);
+  await expect(engine.setDevices(devices)).rejects.toMatchObject({ kind: "devices", cause: failure });
+  expect(room.switchActiveDevice.mock.calls).toEqual([
+    ["audiooutput", "headphones"],
+    ["audioinput", "usb"],
+    ["audiooutput", ""],
+    ["audioinput", "default", false],
+  ]);
+  room.switchActiveDevice.mockClear();
+  await engine.setDevices(devices);
+  expect(room.switchActiveDevice).toHaveBeenCalledTimes(2);
+  expect(mic).toHaveBeenCalledOnce();
+});
+
+it("rejects a mismatched explicit input and restores the previous selection", async () => {
+  const { engine, room, join } = setup();
+  await join();
+  await engine.setDevices({ inputId: "usb", outputId: "" });
+  room.switchActiveDevice.mockResolvedValueOnce(false);
+  await expect(engine.setDevices({ inputId: "missing", outputId: "" })).rejects.toMatchObject({
+    kind: "devices",
+  });
+  expect(room.switchActiveDevice).toHaveBeenLastCalledWith("audioinput", "usb");
+});
+
+it("stops a pending device change on leave before touching the microphone", async () => {
+  const { engine, room, mic } = setup();
+  await engine.join("wss://media.test", "token", { micEnabled: false });
+  const switching = engine.setDevices({ inputId: "usb", outputId: "headphones" });
+  await engine.leave();
+  await switching;
+  expect(room.switchActiveDevice).toHaveBeenCalledExactlyOnceWith("audiooutput", "headphones");
+  expect(mic).not.toHaveBeenCalled();
 });
 
 it("shows a remote microphone first published after a listen-only join", async () => {

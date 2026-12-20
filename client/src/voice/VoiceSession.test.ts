@@ -32,7 +32,9 @@ function setup() {
   const createEngine = vi.fn((events: VoiceEvents) => {
     let micOn = false;
     let deafened = false;
-    function publish(phase: VoiceSnapshot["phase"] = "connected") {
+    let phase: VoiceSnapshot["phase"] = "connected";
+    function publish(next = phase) {
+      phase = next;
       events.onChange({
         phase,
         members: [{ id: "local", name: "Alex", isLocal: true, speaking: false, volume: 1, micOn }],
@@ -52,6 +54,11 @@ function setup() {
         micOn = on;
         publish();
       }),
+      setTalkHeld: vi.fn(async (held: boolean) => {
+        micOn = held;
+        publish();
+      }),
+      setDevices: vi.fn<NonNullable<VoiceEngine["setDevices"]>>().mockResolvedValue(undefined),
       setDeafened: vi.fn((on: boolean) => {
         deafened = on;
         publish();
@@ -62,6 +69,12 @@ function setup() {
   });
   const session = new VoiceSession({ createEngine, access: { request } });
   return { session, request, createEngine, connect };
+}
+
+async function joinMuted() {
+  const { session, createEngine } = setup();
+  await session.join("lobby", "Alex", { micEnabled: false });
+  return { session, engine: createEngine.mock.results[0].value };
 }
 
 it("publishes stable snapshots to subscribers and uses the identity returned by the provider", async () => {
@@ -84,13 +97,18 @@ it("publishes stable snapshots to subscribers and uses the identity returned by 
   expect(listener).not.toHaveBeenCalled();
 });
 
-it("honors the initial microphone choice throughout a pending join and audio recovery", async () => {
+it("preserves the initial route and muted state throughout a pending join and audio recovery", async () => {
   const { session, connect, createEngine } = setup();
-  const options = { micEnabled: false };
+  const options = { micEnabled: false, devices: { inputId: "usb", outputId: "headphones" } };
   const joining = session.join("lobby", "Alex", options);
   options.micEnabled = true;
+  options.devices.inputId = "other";
   expect(await joining).toBe(true);
-  expect(connect).toHaveBeenCalledWith("wss://media.test", "test", { micEnabled: false });
+  expect(connect).toHaveBeenCalledWith("wss://media.test", "test", {
+    micEnabled: false,
+    devices: { inputId: "usb", outputId: "headphones" },
+  });
+  expect(session.getSnapshot().call).not.toHaveProperty("devices");
   const engine = createEngine.mock.results[0].value;
   expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
   await session.setDeafened(true);
@@ -99,6 +117,133 @@ it("honors the initial microphone choice throughout a pending join and audio rec
   expect(engine.setMicEnabled).not.toHaveBeenCalled();
   await session.setMicEnabled(true);
   expect(isMicEnabled(session.getSnapshot().call)).toBe(true);
+});
+
+it("releases push-to-talk on reconnect and requires a fresh press after recovery", async () => {
+  const { session, engine } = await joinMuted();
+  await session.setTalking(true);
+  await session.setTalking(true);
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(true);
+  engine.publish("reconnecting");
+  await session.setTalking(true);
+  expect(session.getSnapshot().phase).toBe("reconnecting");
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+  engine.publish("connected");
+  await session.setTalking(false);
+  expect(engine.setTalkHeld.mock.calls).toEqual([[true], [false]]);
+  await session.setTalking(true);
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(true);
+});
+
+it("releases push-to-talk before deafening and ignores presses until playback is restored", async () => {
+  const { session, engine } = await joinMuted();
+  await session.setTalking(true);
+  engine.setTalkHeld.mockClear();
+  await session.setDeafened(true);
+  await session.setTalking(true);
+  await session.setDeafened(false);
+  expect(engine.setTalkHeld).toHaveBeenCalledExactlyOnceWith(false);
+  expect(engine.setTalkHeld).toHaveBeenCalledBefore(engine.setDeafened);
+  expect(engine.setMicEnabled).not.toHaveBeenCalled();
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+});
+
+it("allows release but blocks new presses during a pending playback action", async () => {
+  const { session, engine } = await joinMuted();
+  const playback = pending<void>();
+  engine.retryPlayback.mockReturnValueOnce(playback.promise);
+  await session.setTalking(true);
+  const retry = session.retryPlayback();
+  await session.setTalking(false);
+  await session.setTalking(true);
+  expect(session.getSnapshot().busy).toBe(true);
+  expect(engine.setTalkHeld.mock.calls).toEqual([[true], [false]]);
+  playback.resolve();
+  await retry;
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+});
+
+it("allows retry after a failed press and disconnects if release fails", async () => {
+  const { session, engine } = await joinMuted();
+  engine.setTalkHeld.mockRejectedValueOnce(new Error("No microphone"));
+  await session.setTalking(true);
+  expect(session.getSnapshot()).toMatchObject({ phase: "connected", error: { kind: "microphone" } });
+  await session.setTalking(true);
+  expect(session.getSnapshot().error).toBeNull();
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(true);
+  engine.setTalkHeld.mockRejectedValueOnce(new Error("Cannot mute"));
+  expect(await session.setDevices({ inputId: "usb", outputId: "" })).toBe(false);
+  expect(engine.setDevices).not.toHaveBeenCalled();
+  expect(engine.leave).toHaveBeenCalledOnce();
+  expect(session.getSnapshot()).toMatchObject({
+    phase: "disconnected",
+    error: { kind: "microphone" },
+    busy: false,
+    call: null,
+  });
+});
+
+it("ignores an obsolete press failure after releasing and pressing again", async () => {
+  const { session, engine } = await joinMuted();
+  const permission = pending<void>();
+  engine.setTalkHeld.mockImplementationOnce(async () => {
+    await permission.promise;
+    throw new Error("Old permission request failed");
+  });
+  const first = session.setTalking(true);
+  await session.setTalking(false);
+  await session.setTalking(true);
+  permission.resolve();
+  await first;
+  expect(session.getSnapshot().error).toBeNull();
+  await session.setTalking(false);
+  expect(engine.setTalkHeld.mock.calls).toEqual([[true], [false], [true], [false]]);
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+});
+
+it("snapshots the requested route before releasing push-to-talk and keeps the mic muted", async () => {
+  const { session, engine } = await joinMuted();
+  await session.setTalking(true);
+  engine.setTalkHeld.mockClear();
+  const devices = { inputId: "usb", outputId: "headphones" };
+  const switching = session.setDevices(devices);
+  devices.outputId = "other";
+  expect(await switching).toBe(true);
+  expect(engine.setTalkHeld).toHaveBeenCalledExactlyOnceWith(false);
+  expect(engine.setTalkHeld).toHaveBeenCalledBefore(engine.setDevices);
+  expect(engine.setDevices).toHaveBeenCalledExactlyOnceWith({ inputId: "usb", outputId: "headphones" });
+  expect(engine.setMicEnabled).not.toHaveBeenCalled();
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+});
+
+it("reports device errors without leaving or unmuting and permits retry", async () => {
+  const { session, engine } = await joinMuted();
+  const devices = { inputId: "usb", outputId: "" };
+  engine.setDevices.mockRejectedValueOnce(new Error("Device disconnected"));
+  expect(await session.setDevices(devices)).toBe(false);
+  expect(session.getSnapshot()).toMatchObject({
+    phase: "connected",
+    busy: false,
+    error: { kind: "devices" },
+  });
+  expect(await session.setDevices(devices)).toBe(true);
+  expect(session.getSnapshot().error).toBeNull();
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+  expect(engine.setMicEnabled).not.toHaveBeenCalled();
+});
+
+it("rejects overlapping device changes and ignores completion after leave", async () => {
+  const { session, engine } = await joinMuted();
+  const switched = pending<void>();
+  engine.setDevices.mockReturnValueOnce(switched.promise);
+  const switching = session.setDevices({ inputId: "usb", outputId: "" });
+  expect(session.getSnapshot().busy).toBe(true);
+  expect(await session.setDevices({ inputId: "other", outputId: "" })).toBe(false);
+  expect(engine.setDevices).toHaveBeenCalledOnce();
+  await session.leave();
+  switched.resolve();
+  expect(await switching).toBe(false);
+  expect(session.getSnapshot()).toMatchObject({ phase: "disconnected", busy: false, error: null });
 });
 
 it("aborts pending access and ignores a late grant after joining a different room", async () => {

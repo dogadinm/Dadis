@@ -1,5 +1,11 @@
 import type { RoomAccessProvider } from "./RoomAccessProvider";
-import type { CreateVoiceEngine, VoiceEngine, VoiceJoinOptions, VoiceSnapshot } from "./VoiceEngine";
+import type {
+  AudioRoute,
+  CreateVoiceEngine,
+  VoiceEngine,
+  VoiceJoinOptions,
+  VoiceSnapshot,
+} from "./VoiceEngine";
 import { VoiceError } from "./VoiceError";
 
 export interface VoiceSessionOptions {
@@ -30,6 +36,7 @@ interface Attempt {
   controller: AbortController;
   engine?: VoiceEngine;
   closing?: Promise<void>;
+  talking?: symbol;
 }
 
 const idle = { phase: "disconnected", call: null, busy: false, error: null } as const;
@@ -60,9 +67,10 @@ export class VoiceSession {
   async join(
     room: string,
     name: string,
-    { micEnabled }: VoiceJoinOptions = { micEnabled: true },
+    { micEnabled, devices }: VoiceJoinOptions = { micEnabled: true },
   ): Promise<boolean> {
     if (this.current) return false;
+    const options = { micEnabled, ...(devices && { devices: { ...devices } }) };
     const attempt: Attempt = { controller: new AbortController() };
     const { signal } = attempt.controller;
     this.current = attempt;
@@ -75,7 +83,7 @@ export class VoiceSession {
 
       const engine = this.createEngine(attempt, access.room, access.name);
       attempt.engine = engine;
-      await engine.join(access.url, access.token, { micEnabled });
+      await engine.join(access.url, access.token, options);
       signal.throwIfAborted();
       if (!this.state.call) throw new VoiceError("connection");
       return true;
@@ -102,8 +110,49 @@ export class VoiceSession {
     });
   }
 
+  async setTalking(held: boolean) {
+    const attempt = this.current;
+    const engine = attempt?.engine;
+    if (!attempt || !engine?.setTalkHeld || !!attempt.talking === held) return;
+    if (held && (this.state.phase !== "connected" || this.state.busy || this.state.call.deafened))
+      return;
+    // Release must also reach the engine during connection and device changes.
+    const press = held ? Symbol() : undefined;
+    attempt.talking = press;
+    if (held) this.clearError();
+    try {
+      await engine.setTalkHeld(held);
+    } catch (cause) {
+      if (attempt.controller.signal.aborted) return;
+      if (held && attempt.talking !== press) return;
+      attempt.talking = undefined;
+      const error = new VoiceError("microphone", cause);
+      if (held) this.update({ ...this.state, error });
+      else await this.close(attempt, error);
+    }
+  }
+
+  async setDevices(devices: AudioRoute) {
+    const route = { ...devices };
+    let applied = false;
+    await this.control(async (engine, signal) => {
+      if (this.current?.talking) await this.setTalking(false);
+      if (signal.aborted) return;
+      if (!engine.setDevices) throw new VoiceError("devices");
+      try {
+        await engine.setDevices(route);
+        applied = !signal.aborted;
+      } catch (reason) {
+        throw new VoiceError("devices", reason);
+      }
+    });
+    return applied;
+  }
+
   setDeafened(deafened: boolean) {
     return this.control(async (engine, signal) => {
+      if (deafened && this.current?.talking) await this.setTalking(false);
+      if (signal.aborted) return;
       // Restoring playback never unmutes the local microphone.
       if (deafened && isMicEnabled(this.state.call)) await engine.setMicEnabled(false);
       if (!signal.aborted) engine.setDeafened(deafened);
@@ -125,6 +174,7 @@ export class VoiceSession {
       onChange: ({ phase, ...audio }) => {
         if (signal.aborted) return;
         this.update({ ...this.state, phase, call: { ...audio, room, name } });
+        if (!signal.aborted && phase === "reconnecting" && attempt.talking) void this.setTalking(false);
       },
       onDisconnected: () => {
         if (signal.aborted) return;

@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod talk_key;
+
 use tauri::{
     AppHandle, Manager, WindowEvent,
     menu::{Menu, MenuItem},
@@ -15,7 +18,10 @@ fn restore(app: &AppHandle) {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = talk_key::install(builder);
+    builder
         .setup(|app| {
             // Use an isolated WebView2 profile for end-to-end tests when configured.
             let mut window =

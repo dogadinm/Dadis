@@ -26,7 +26,13 @@ async function client(browser, name) {
     devices.getUserMedia = async (options) => {
       window.captureRequests++;
       if (window.denyMic) throw new DOMException("Test microphone denied", "NotAllowedError");
-      return capture(options);
+      if (window.delayMic) {
+        await new Promise((resolve) => { window.grantMic = resolve; });
+        window.delayMic = false;
+      }
+      const stream = await capture(options);
+      window.lastCapture = stream;
+      return stream;
     };
     const play = HTMLAudioElement.prototype.play;
     HTMLAudioElement.prototype.play = function () {
@@ -179,6 +185,118 @@ async function joinMuted(browser, peer) {
   }
 }
 
+async function reconnect(page) {
+  const before = await page.evaluate(() => window.signals.length);
+  assert.ok(before > 0);
+  await page.context().setOffline(true);
+  try {
+    await page.evaluate(() => window.signals.forEach((socket) => socket.close()));
+    await page.getByText("Переподключение…").waitFor({ timeout: 5000 });
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await page.waitForFunction((count) => window.signals.length > count &&
+    window.signals.at(-1).readyState === WebSocket.OPEN, before);
+  await page.getByText("На связи").waitFor();
+}
+
+async function openAudioSettings(page) {
+  await page.click(".server-toggle");
+  await page.click("#audio-tab");
+}
+
+async function selectFakeDevice(page, selector) {
+  const option = page.locator(selector + ' option:not([value=""]):not([value="communications"]):enabled').first();
+  await option.waitFor({ state: "attached" });
+  const id = await option.evaluate((item) => item.value);
+  await page.selectOption(selector, id);
+  return id;
+}
+
+async function pushToTalk(browser, peer) {
+  const page = await client(browser, "Dana");
+  const save = "dialog[open] button[type=submit]";
+  async function checkMic(enabled) {
+    await Promise.all([
+      page.waitForSelector(`#mic-btn[aria-pressed="${enabled}"]`),
+      waitForRemoteMic(peer, enabled),
+    ]);
+  }
+  try {
+    await openAudioSettings(page);
+    assert.equal(await page.evaluate(() => window.captureRequests), 0);
+    await page.evaluate(() => { window.denyMic = true; });
+    await page.click("#test-input");
+    await page.locator(".audio-panel [role=alert]").waitFor();
+    assert.match(await page.locator(".audio-panel [role=alert]").innerText(), /Разрешите доступ/);
+    await page.evaluate(() => { window.denyMic = false; });
+    await page.click("#test-input");
+    await page.waitForSelector('#test-input[aria-pressed="true"]');
+    await page.waitForFunction(() => window.lastCapture?.active);
+    await page.waitForFunction(() => Number(document.querySelector('[role=meter]').getAttribute("aria-valuenow")) > -55);
+    await page.click("#test-input");
+    await page.waitForFunction(() => !window.lastCapture.active);
+    await page.click("#mode-ptt");
+    assert.equal(await page.inputValue("#talk-key"), "F8");
+    await page.click(save);
+    await page.waitForSelector(".talk-preview");
+    await page.reload();
+    await page.waitForSelector(".talk-preview");
+    await page.fill("#name", "Dana");
+    await page.fill("#room", room);
+    assert.equal(await page.locator("#join-mic").count(), 0);
+
+    const captures = await page.evaluate(() => window.captureRequests);
+    await join(page);
+    await Promise.all([sound(page), checkMic(false)]);
+    assert.equal(await page.evaluate(() => window.captureRequests), captures, "PTT opened the mic on join");
+    // A grant after key-up must stop the new track without publishing it.
+    await page.evaluate(() => { window.delayMic = true; window.lastCapture = null; });
+    await page.keyboard.down("F8");
+    await page.waitForFunction(() => !!window.grantMic);
+    await page.keyboard.up("F8");
+    await page.evaluate(() => window.grantMic());
+    await page.waitForFunction(() => window.lastCapture?.active === false);
+    await checkMic(false);
+
+    await page.keyboard.down("F8");
+    await Promise.all([checkMic(true), sound(peer)]);
+    await page.keyboard.up("F8");
+    await checkMic(false);
+
+    await openAudioSettings(page);
+    const input = await selectFakeDevice(page, "#input-device");
+    const output = await selectFakeDevice(page, "#output-device");
+    await page.click(save);
+    await page.waitForFunction((id) => document.querySelector("audio")?.sinkId === id, output);
+    await checkMic(false);
+    await sound(page);
+
+    await page.hover("#mic-btn");
+    await page.mouse.down();
+    await Promise.all([checkMic(true), sound(peer)]);
+    assert.equal(await page.evaluate(() => window.lastCapture.getAudioTracks()[0].getSettings().deviceId), input);
+    await page.mouse.up();
+    await checkMic(false);
+
+    const afterSwitch = await page.evaluate(() => window.captureRequests);
+    await reconnect(page);
+    await Promise.all([sound(page), checkMic(false)]);
+    assert.equal(await page.evaluate(() => window.captureRequests), afterSwitch, "Reconnection reopened the microphone");
+    await page.keyboard.down("F8");
+    await checkMic(true);
+    await reconnect(page);
+    await checkMic(false);
+    await page.keyboard.up("F8");
+    console.log("PASS: late permission, muted recovery and release of held PTT on reconnect");
+    await leave(page);
+    await peer.waitForFunction(() => document.querySelectorAll("#participants li").length === 1);
+    console.log("PASS: microphone test, keyboard and pointer push-to-talk, device changes while muted");
+  } finally {
+    await page.close();
+  }
+}
+
 async function retryBlockedPlayback(page) {
   await page.evaluate(() => { window.blockPlayback = true; });
   await join(page);
@@ -237,24 +355,14 @@ async function test(browser, desktop) {
   await Promise.all([sound(a), sound(b)]);
   console.log("PASS: microphone denied, then rejoined with working audio");
 
-  const before = await a.evaluate(() => window.signals.length);
-  assert.ok(before > 0);
-  await a.context().setOffline(true);
-  try {
-    await a.evaluate(() => window.signals.forEach((socket) => socket.close()));
-    await a.getByText("Переподключение…").waitFor({ timeout: 5000 });
-  } finally {
-    await a.context().setOffline(false);
-  }
-  await a.waitForFunction((count) => window.signals.length > count &&
-    window.signals.at(-1).readyState === WebSocket.OPEN, before);
-  await a.getByText("На связи").waitFor();
+  await reconnect(a);
   await Promise.all([sound(a), sound(b)]);
   console.log("PASS: signaling reconnected and audio received after simulated outage");
 
   await leave(a);
   await b.waitForFunction(() => document.querySelectorAll("#participants li").length === 1);
   await joinMuted(browser, b);
+  await pushToTalk(browser, b);
   await leave(b);
   console.log("PASS: both clients disconnected cleanly");
 }

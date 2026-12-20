@@ -19,7 +19,13 @@ export interface VoiceEvents {
   onDisconnected(): void;
 }
 
+export interface AudioRoute {
+  readonly inputId: string;
+  readonly outputId: string;
+}
+
 export interface VoiceJoinOptions {
+  readonly devices?: AudioRoute;
   // When false, skip microphone capture entirely until explicitly enabled.
   readonly micEnabled: boolean;
 }
@@ -30,6 +36,8 @@ export interface VoiceEngine {
   join(url: string, token: string, options?: VoiceJoinOptions): Promise<void>;
   leave(): Promise<void>;
   setMicEnabled(enabled: boolean): Promise<void>;
+  setTalkHeld?(held: boolean): Promise<void>;
+  setDevices?(devices: AudioRoute): Promise<void>;
   setDeafened(deafened: boolean): void;
   setUserVolume(id: string, volume: number): void;
   retryPlayback(): Promise<void>;

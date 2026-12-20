@@ -9,6 +9,7 @@ interface JoinFormProps {
   room: string;
   joining: boolean;
   leaving: boolean;
+  talkKey?: string;
   micOn: boolean;
   onMic: () => void;
   onNameChange: (value: string) => void;
@@ -23,6 +24,7 @@ export function JoinForm({
   joining,
   leaving,
   micOn,
+  talkKey,
   onMic,
   onNameChange,
   onRoomChange,
@@ -50,7 +52,13 @@ export function JoinForm({
         }
         controls={
           <>
-            {!pending && (
+            {!pending && talkKey && (
+              <span className="talk-preview" title={`Удерживайте ${talkKey}, чтобы говорить`}>
+                <MicOff size={17} />
+                {talkKey}
+              </span>
+            )}
+            {!pending && !talkKey && (
               <button
                 id="join-mic"
                 type="button"

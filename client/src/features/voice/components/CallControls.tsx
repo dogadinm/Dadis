@@ -1,6 +1,9 @@
 import { HeadphoneOff, Headphones, Mic, MicOff, PhoneOff } from "lucide-react";
 
+import { PushToTalkButton, type TalkBinding } from "./PushToTalkButton";
+
 interface CallControlsProps {
+  talk?: TalkBinding;
   disabled: boolean;
   micOn: boolean;
   deafened: boolean;
@@ -9,20 +12,37 @@ interface CallControlsProps {
   onLeave: () => void;
 }
 
-export function CallControls({ disabled, micOn, deafened, onMic, onAudio, onLeave }: CallControlsProps) {
+export function CallControls({
+  talk,
+  disabled,
+  micOn,
+  deafened,
+  onMic,
+  onAudio,
+  onLeave,
+}: CallControlsProps) {
   return (
     <>
-      <button
-        id="mic-btn"
-        disabled={disabled}
-        className={micOn ? "round" : "round off"}
-        aria-pressed={micOn}
-        aria-label="Микрофон"
-        title={micOn ? "Выключить микрофон" : "Включить микрофон"}
-        onClick={onMic}
-      >
-        {micOn ? <Mic /> : <MicOff />}
-      </button>
+      {talk ? (
+        <PushToTalkButton
+          key={disabled || deafened ? "disabled" : talk.keyCode}
+          {...talk}
+          disabled={disabled || deafened}
+          micOn={micOn}
+        />
+      ) : (
+        <button
+          id="mic-btn"
+          disabled={disabled}
+          className={micOn ? "round" : "round off"}
+          aria-pressed={micOn}
+          aria-label="Микрофон"
+          title={micOn ? "Выключить микрофон" : "Включить микрофон"}
+          onClick={onMic}
+        >
+          {micOn ? <Mic /> : <MicOff />}
+        </button>
+      )}
       <button
         id="deaf-btn"
         disabled={disabled}

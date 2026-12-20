@@ -1,14 +1,21 @@
 import { useRef, useState, type FormEvent } from "react";
-import { Settings, X } from "lucide-react";
+import { AudioLines, SlidersHorizontal, Settings, X } from "lucide-react";
 import { normalizeServerUrl, ServerUrlError, type ServerUrlErrorKind } from "../../shared/serverUrl";
-import type { Accent } from "./SettingsStore";
+import type { AudioDevices } from "./AudioDevices";
+import { AudioPanel } from "./AudioPanel";
+import { defaultAudio, type AudioSettings, type Accent } from "./SettingsStore";
 
 interface ServerSettingsProps {
   server: string;
   defaultServer: string;
   accent: Accent;
   locked: boolean;
-  onSave: (value: string, accent: Accent) => void;
+  audio: AudioSettings;
+  devices: AudioDevices;
+  globalKey: boolean;
+  micOn: boolean;
+  disabled: boolean;
+  onSave: (value: string, accent: Accent, audio: AudioSettings) => Promise<boolean>;
 }
 
 const colors = { lilac: "Сирень", mint: "Мята", sky: "Небо" } as const;
@@ -19,23 +26,50 @@ const addressErrors: Record<ServerUrlErrorKind, string> = {
   notOrigin: "Укажите только адрес сервера и порт без пути и параметров.",
 };
 
-export function ServerSettings({ server, defaultServer, accent, locked, onSave }: ServerSettingsProps) {
+export function ServerSettings({
+  server,
+  defaultServer,
+  accent,
+  locked,
+  audio,
+  devices,
+  globalKey,
+  micOn,
+  disabled,
+  onSave,
+}: ServerSettingsProps) {
   const modal = useRef<HTMLDialogElement>(null);
   const [address, setAddress] = useState(server);
   const [color, setColor] = useState(accent);
   const [error, setError] = useState("");
 
-  function submit(e: FormEvent) {
+  const [draft, setDraft] = useState(audio);
+  const [sound, setSound] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [previewId, setPreviewId] = useState(0);
+
+  async function submit(e: FormEvent) {
     e.preventDefault();
+    if (saving || disabled) return;
+    setSaving(true);
+    // End local capture before the call changes devices.
+    if (sound) setPreviewId((id) => id + 1);
     try {
-      onSave(locked ? server : normalizeServerUrl(address), color);
-      modal.current?.close();
+      const normalized = locked ? server : normalizeServerUrl(address);
+      if (await onSave(normalized, color, draft)) {
+        modal.current?.close();
+      } else {
+        setError("Не удалось применить настройки звука. Проверьте устройства и подключение к комнате.");
+      }
     } catch (reason) {
+      if (reason instanceof ServerUrlError) setSound(false);
       setError(
         reason instanceof ServerUrlError
           ? addressErrors[reason.kind]
           : "Не удалось сохранить настройки.",
       );
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -48,6 +82,8 @@ export function ServerSettings({ server, defaultServer, accent, locked, onSave }
         title="Настройки"
         aria-label="Настройки"
         onClick={() => {
+          setSound(false);
+          setDraft(audio);
           setAddress(server);
           setColor(accent);
           setError("");
@@ -57,8 +93,16 @@ export function ServerSettings({ server, defaultServer, accent, locked, onSave }
         <span>{server.replace(/^https?:\/\//, "")}</span>
         <Settings size={19} />
       </button>
-      <dialog ref={modal} aria-labelledby="server-title">
-        <form onSubmit={submit}>
+      <dialog
+        className="settings-dialog"
+        ref={modal}
+        aria-labelledby="server-title"
+        onClose={() => setSound(false)}
+        onCancel={(event) => {
+          if (saving) event.preventDefault();
+        }}
+      >
+        <form onSubmit={submit} inert={saving}>
           <div className="dialog-heading">
             <h2 id="server-title">Настройки</h2>
             <button
@@ -70,57 +114,89 @@ export function ServerSettings({ server, defaultServer, accent, locked, onSave }
               <X size={20} />
             </button>
           </div>
-          <label htmlFor="server-url">Адрес сервера</label>
-          <input
-            id="server-url"
-            className="field"
-            inputMode="url"
-            required
-            spellCheck={false}
-            disabled={locked}
-            autoComplete="off"
-            value={address}
-            onChange={(e) => {
-              setAddress(e.target.value);
-              setError("");
-            }}
-          />
-          {locked && <p className="help">Адрес можно изменить после выхода из звонка.</p>}
+          <div className="settings-tabs" role="group" aria-label="Раздел настроек">
+            <button type="button" aria-pressed={!sound} onClick={() => setSound(false)}>
+              <SlidersHorizontal size={16} />
+              Основные
+            </button>
+            <button type="button" id="audio-tab" aria-pressed={sound} onClick={() => setSound(true)}>
+              <AudioLines size={17} />
+              Звук
+            </button>
+          </div>
+          {sound ? (
+            <AudioPanel
+              key={previewId}
+              devices={devices}
+              value={draft}
+              globalKey={globalKey}
+              micOn={micOn}
+              onChange={(next) => {
+                setError("");
+                setDraft(next);
+              }}
+            />
+          ) : (
+            <>
+              <label htmlFor="server-url">Адрес сервера</label>
+              <input
+                id="server-url"
+                className="field"
+                inputMode="url"
+                required
+                spellCheck={false}
+                disabled={locked}
+                autoComplete="off"
+                value={address}
+                onChange={(e) => {
+                  setAddress(e.target.value);
+                  setError("");
+                }}
+              />
+              {locked && <p className="help">Адрес можно изменить после выхода из звонка.</p>}
+
+              <fieldset>
+                <legend>Цвет интерфейса</legend>
+                <div className="swatches">
+                  {(Object.keys(colors) as Accent[]).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={key === color}
+                      data-accent={key}
+                      onClick={() => setColor(key)}
+                    >
+                      {colors[key]}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            </>
+          )}
           {error && (
             <p role="alert" className="error">
               {error}
             </p>
           )}
-          <fieldset>
-            <legend>Цвет интерфейса</legend>
-            <div className="swatches">
-              {(Object.keys(colors) as Accent[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={key === color}
-                  data-accent={key}
-                  onClick={() => setColor(key)}
-                >
-                  {colors[key]}
-                </button>
-              ))}
-            </div>
-          </fieldset>
           <div className="dialog-footer">
             <button
               type="button"
               className="reset"
               onClick={() => {
-                if (!locked) setAddress(defaultServer);
-                setColor("lilac");
+                if (sound) {
+                  setDraft(defaultAudio);
+                  setPreviewId((id) => id + 1);
+                } else {
+                  if (!locked) setAddress(defaultServer);
+                  setColor("lilac");
+                }
                 setError("");
               }}
             >
               По умолчанию
             </button>
-            <button type="submit" className="primary">
-              Сохранить
+            <button type="submit" className="primary" disabled={saving || disabled}>
+              {saving ? "Сохраняем…" : "Сохранить"}
             </button>
           </div>
         </form>

@@ -1,11 +1,34 @@
 import type { Room } from "livekit-client";
-import { VoiceError, type VoiceEngine, type VoiceEvents, type VoiceJoinOptions } from "../../../voice";
+import {
+  VoiceError,
+  type AudioRoute,
+  type VoiceEngine,
+  type VoiceEvents,
+  type VoiceJoinOptions,
+} from "../../../voice";
+import { LiveKitTalk } from "./LiveKitTalk";
 import { RemoteAudio } from "./RemoteAudio";
+
+type DeviceKind = "audioinput" | "audiooutput";
+
+async function switchDevice(room: Room, kind: DeviceKind, id: string) {
+  // Browsers without a "default" input return the actual ID even on a successful
+  // fallback. Only explicit inputs require an exact match.
+  if (kind === "audioinput" && !id) {
+    await room.switchActiveDevice(kind, "default", false);
+    return;
+  }
+  if (!(await room.switchActiveDevice(kind, id))) {
+    throw new Error(`The selected ${kind} was not applied`);
+  }
+}
 
 export class LiveKitEngine implements VoiceEngine {
   private readonly events: VoiceEvents;
   private readonly audio = new RemoteAudio();
   private room: Room | null = null;
+  private devices: AudioRoute = { inputId: "", outputId: "" };
+  private talk?: LiveKitTalk;
   private closed = false;
   private ready = false;
 
@@ -13,7 +36,11 @@ export class LiveKitEngine implements VoiceEngine {
     this.events = events;
   }
 
-  async join(url: string, token: string, { micEnabled }: VoiceJoinOptions = { micEnabled: true }) {
+  async join(
+    url: string,
+    token: string,
+    { micEnabled, devices }: VoiceJoinOptions = { micEnabled: true },
+  ) {
     const sdk = await import("livekit-client");
     if (this.closed) return;
 
@@ -25,7 +52,11 @@ export class LiveKitEngine implements VoiceEngine {
       },
     });
     this.room = room;
+    this.talk = new LiveKitTalk(room.localParticipant);
     this.listen(room, sdk);
+    // Set routing before the first remote track attaches or local capture starts.
+    if (devices) await this.setDevices(devices);
+    if (this.closed) return;
     await room.connect(url, token);
     if (this.closed) return;
 
@@ -61,6 +92,37 @@ export class LiveKitEngine implements VoiceEngine {
     this.publish();
   }
 
+  async setTalkHeld(held: boolean) {
+    await this.talk?.setHeld(held);
+    this.publish();
+  }
+
+  async setDevices(devices: AudioRoute) {
+    const room = this.room;
+    if (!room) return;
+    const rollback: Array<() => Promise<void>> = [];
+    try {
+      // Check the output first so a rejected sink never interrupts capture.
+      // LiveKit defers changing a muted input until the user next unmutes.
+      for (const [kind, key] of [
+        ["audiooutput", "outputId"],
+        ["audioinput", "inputId"],
+      ] as const) {
+        const previous = this.devices[key];
+        if (previous === devices[key]) continue;
+        // A failed switch can already have stopped the old track or changed some sinks.
+        rollback.push(() => switchDevice(room, kind, previous));
+        await switchDevice(room, kind, devices[key]);
+        if (this.closed) return;
+      }
+      this.devices = { ...devices };
+    } catch (cause) {
+      if (this.closed) return;
+      await Promise.allSettled(rollback.map((restore) => restore()));
+      throw new VoiceError("devices", cause);
+    }
+  }
+
   setDeafened(on: boolean) {
     this.audio.setDeafened(on);
     this.publish();
@@ -82,6 +144,8 @@ export class LiveKitEngine implements VoiceEngine {
 
   private close() {
     this.closed = true;
+    this.talk?.close();
+    this.talk = undefined;
     this.room = null;
     this.audio.clear();
   }

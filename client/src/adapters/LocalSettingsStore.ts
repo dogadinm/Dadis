@@ -1,8 +1,20 @@
-import type { Accent, ClientSettings, SettingsStore } from "../features/settings/SettingsStore";
+import {
+  defaultAudio,
+  type AudioSettings,
+  type Accent,
+  type ClientSettings,
+  type SettingsStore,
+} from "../features/settings/SettingsStore";
 import { normalizeServerUrl } from "../shared/serverUrl";
 import { trimJoinValue } from "../shared/validation";
 
-const keys = { server: "dadis-server", room: "dadis-room", name: "vc-name", accent: "dadis-accent" };
+const keys = {
+  audio: "dadis-audio",
+  server: "dadis-server",
+  room: "dadis-room",
+  name: "vc-name",
+  accent: "dadis-accent",
+};
 
 function read(key: string) {
   try {
@@ -20,6 +32,21 @@ function save(key: string, value: string) {
   }
 }
 
+function loadAudio(): AudioSettings {
+  try {
+    const value = JSON.parse(read(keys.audio) ?? "null");
+    if (!value || typeof value !== "object") return defaultAudio;
+    return {
+      inputId: typeof value.inputId === "string" ? value.inputId : "",
+      outputId: typeof value.outputId === "string" ? value.outputId : "",
+      pushToTalk: value.pushToTalk === true,
+      talkKey: value.talkKey === "F9" || value.talkKey === "F10" ? value.talkKey : "F8",
+    };
+  } catch {
+    return defaultAudio;
+  }
+}
+
 export class LocalSettingsStore implements SettingsStore {
   private readonly defaultServer: string;
 
@@ -31,10 +58,15 @@ export class LocalSettingsStore implements SettingsStore {
     const accent = read(keys.accent);
     return {
       server: this.loadServer(),
+      audio: loadAudio(),
       accent: accent === "mint" || accent === "sky" ? accent : "lilac",
       room: read(keys.room) ?? "игры",
       name: read(keys.name) ?? "",
     };
+  }
+
+  saveAudio({ inputId, outputId, pushToTalk, talkKey }: AudioSettings) {
+    save(keys.audio, JSON.stringify({ inputId, outputId, pushToTalk, talkKey }));
   }
 
   saveAccent(accent: Accent) {

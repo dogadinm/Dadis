@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { SettingsStore } from "../features/settings/SettingsStore";
+import { defaultAudio, type SettingsStore } from "../features/settings/SettingsStore";
 import { VoiceError, VoiceSession, type RoomAccessProvider, type VoiceEngine } from "../voice";
 import App from "./App";
 
@@ -21,11 +21,18 @@ afterEach(() => {
 });
 
 function setup() {
-  const saved = { accent: "lilac" as const, server: "https://voice.test", room: "lobby", name: "Alex" };
+  const saved = {
+    audio: defaultAudio,
+    accent: "lilac" as const,
+    server: "https://voice.test",
+    room: "lobby",
+    name: "Alex",
+  };
   const settingsStore = {
     load: () => saved,
     saveServer: vi.fn(),
     saveAccent: vi.fn(),
+    saveAudio: vi.fn(),
     saveLastRoom: vi.fn(),
   } satisfies SettingsStore;
   const request = vi.fn<RoomAccessProvider["request"]>(async (room, name) => ({
@@ -67,6 +74,14 @@ function setup() {
   const createSession = vi.fn(() => session);
   const { unmount } = render(
     <App
+      devices={{
+        supportsOutput: true,
+        list: async () => ({ inputs: [], outputs: [] }),
+        watch: () => () => {},
+        monitor: vi.fn(),
+        playTest: vi.fn(),
+      }}
+      shortcut={{ global: false, listen: () => () => {} }}
       defaultServer="https://default.test"
       settingsStore={settingsStore}
       createSession={createSession}

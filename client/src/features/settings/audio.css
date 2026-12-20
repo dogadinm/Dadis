@@ -1,0 +1,213 @@
+.settings-dialog {
+  width: min(458px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  background: #232330;
+}
+.settings-dialog .dialog-heading {
+  margin-bottom: 14px;
+}
+.settings-tabs,
+.mic-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-radius: 12px;
+  padding: 4px;
+  background: #161620;
+  gap: 4px;
+}
+.settings-tabs {
+  margin-bottom: 18px;
+}
+.settings-tabs button,
+.mic-modes button {
+  min-height: 34px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.settings-tabs button[aria-pressed="true"] {
+  color: #fff;
+  background: #37374b;
+}
+.settings-tabs button[aria-pressed="true"] svg,
+.audio-panel label svg {
+  color: var(--accent);
+}
+.audio-panel {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.audio-panel fieldset {
+  margin: 0;
+  min-width: 0;
+}
+.audio-panel label,
+.audio-panel legend {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 680;
+  gap: 7px;
+  margin-bottom: 7px;
+}
+.device-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px;
+  gap: 8px;
+}
+.audio-panel select {
+  font: inherit;
+  font-size: 13px;
+  height: 39px;
+  text-overflow: ellipsis;
+  padding: 0 9px;
+  color: inherit;
+  background: #161620;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+}
+.audio-panel select:disabled {
+  color: var(--muted);
+}
+.device-row button {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  gap: 6px;
+  font-size: 13px;
+}
+.device-row button[aria-pressed="true"] {
+  color: var(--online);
+  background: #64e6b818;
+}
+.mic-level {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.mic-level span {
+  width: 58px;
+  text-align: right;
+}
+.mic-level [role="meter"] {
+  flex: 1;
+  background: #464658;
+  mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 10px);
+}
+.mic-level [role="meter"] div {
+  height: 9px;
+  background: linear-gradient(90deg, #57c8b0, var(--online) 67%, #f6db85 84%, var(--coral));
+  transition: clip-path 0.075s linear;
+}
+.mic-modes button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #191627;
+}
+.talk-options {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+}
+.talk-options label {
+  margin: 0;
+}
+.talk-options select {
+  height: 34px;
+  flex: none;
+}
+.talk-options p,
+.audio-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+.audio-note {
+  margin-top: 5px;
+}
+.audio-panel .error {
+  margin: 0;
+  font-size: 13px;
+}
+.settings-dialog .dialog-footer {
+  padding-top: 14px;
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.talk-preview,
+.controls .talk-button {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control);
+  background: #211f3cdb;
+  border-radius: 15px;
+  border: 1px solid #ffffff38;
+  gap: 9px;
+  padding: 0 15px;
+  font-weight: 680;
+  white-space: nowrap;
+  user-select: none;
+  touch-action: none;
+}
+.talk-preview svg {
+  color: var(--coral);
+}
+.talk-button kbd {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 1px 6px;
+  border: 1px solid #ffffff47;
+  border-radius: 6px;
+}
+.talk-button[aria-pressed="true"] {
+  color: #0c3025;
+  background: var(--online);
+}
+.talk-button [role="alert"] {
+  color: var(--coral);
+  font-size: 13px;
+}
+@media (max-width: 450px), (max-height: 550px) {
+  .settings-dialog {
+    padding: 14px;
+  }
+  .settings-dialog .dialog-heading,
+  .settings-tabs {
+    margin-bottom: 10px;
+  }
+  .audio-panel {
+    gap: 10px;
+  }
+  .mic-modes button {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  .talk-options {
+    margin-top: 8px;
+  }
+  .settings-dialog .dialog-footer {
+    margin-top: 12px;
+    padding-top: 10px;
+  }
+  .controls .talk-button {
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .controls .talk-button span:not([role="alert"]) {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .talk-options {
+    flex-wrap: wrap;
+  }
+  .device-row {
+    grid-template-columns: minmax(0, 1fr) 104px;
+  }
+}

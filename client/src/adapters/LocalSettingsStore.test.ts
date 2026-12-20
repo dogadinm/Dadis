@@ -1,3 +1,4 @@
+import { defaultAudio } from "../features/settings/SettingsStore";
 import { afterEach, expect, it, vi } from "vitest";
 import { ServerUrlError } from "../shared/serverUrl";
 import { LocalSettingsStore } from "./LocalSettingsStore";
@@ -24,6 +25,7 @@ function setup() {
 it("retains v0.2 keys across instances and saves normalized settings", () => {
   const { store } = setup();
   expect(store.load()).toEqual({
+    audio: defaultAudio,
     accent: "lilac",
     name: "Саша",
     room: "друзья",
@@ -33,6 +35,7 @@ it("retains v0.2 keys across instances and saves normalized settings", () => {
   store.saveAccent("mint");
   store.saveLastRoom(" команда\u0085", "\u0085Лена ");
   expect(new LocalSettingsStore(fallback).load()).toEqual({
+    audio: defaultAudio,
     accent: "mint",
     name: "Лена",
     room: "команда",
@@ -46,7 +49,13 @@ it("uses the supplied default for invalid saved URLs and preserves valid setting
   expect(store.load().server).toBe("https://old.example.org");
   values.set("dadis-server", "http://outside.test");
   values.set("dadis-accent", "unknown");
-  expect(store.load()).toEqual({ accent: "lilac", name: "Саша", room: "друзья", server: fallback });
+  expect(store.load()).toEqual({
+    audio: defaultAudio,
+    accent: "lilac",
+    name: "Саша",
+    room: "друзья",
+    server: fallback,
+  });
 });
 
 it("allows calls with defaults when storage is disabled", () => {
@@ -55,7 +64,27 @@ it("allows calls with defaults when storage is disabled", () => {
   }
   vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked });
   const store = new LocalSettingsStore(fallback);
-  expect(store.load()).toEqual({ accent: "lilac", server: fallback, room: "игры", name: "" });
+  expect(store.load()).toEqual({
+    audio: defaultAudio,
+    accent: "lilac",
+    server: fallback,
+    room: "игры",
+    name: "",
+  });
   expect(() => store.saveServer("https://voice.example.org")).not.toThrow();
   expect(() => store.saveLastRoom("команда", "Лена")).not.toThrow();
+});
+
+it("persists route and shortcut preferences and rejects corrupted audio settings", () => {
+  const { store, values } = setup();
+  const audio = { inputId: "mic", outputId: "phones", pushToTalk: true, talkKey: "F10" as const };
+  store.saveAudio(audio);
+  expect(new LocalSettingsStore(fallback).load().audio).toEqual(audio);
+  values.set("dadis-audio", "bad json");
+  expect(store.load().audio).toEqual(defaultAudio);
+  values.set(
+    "dadis-audio",
+    JSON.stringify({ talkKey: "invalid", inputId: 4, outputId: false, pushToTalk: "false" }),
+  );
+  expect(store.load().audio).toEqual(defaultAudio);
 });

@@ -1,6 +1,7 @@
 export { VoiceSession, isMicEnabled } from "./VoiceSession";
 export type { VoiceCall, VoiceSessionOptions, VoiceSessionState } from "./VoiceSession";
 export type {
+  AudioRoute,
   CreateVoiceEngine,
   ParticipantInfo,
   VoiceEngine,
