@@ -32,16 +32,23 @@ async function prepare(page, server) {
     throw new Error("Expected the packaged Dadis webview");
   }
   await page.click(".server-toggle");
+  // A fresh profile already points to the local API, so persist a different origin.
+  const alternate = new URL(await page.inputValue("#server-url"));
+  alternate.port = alternate.port === "3001" ? "3002" : "3001";
   await page.fill("#server-url", "http://outside.test");
   await page.click("dialog button[type=submit]");
   await page.waitForSelector("dialog .error");
-  await page.fill("#server-url", server.origin);
+  await page.fill("#server-url", alternate.origin);
   await page.click("dialog button[type=submit]");
+  await page.waitForSelector("dialog", { state: "hidden" });
   await page.reload();
-  await page.waitForSelector("#name");
-  if (await page.locator(".server-toggle span").innerText() !== server.host) {
+  await page.click(".server-toggle");
+  if (await page.inputValue("#server-url") !== alternate.origin) {
     throw new Error("Desktop API selection was not saved");
   }
+  await page.fill("#server-url", server.origin);
+  await page.click("dialog button[type=submit]");
+  await page.waitForSelector("dialog", { state: "hidden" });
 
   // Never open a physical microphone. Send a tone through the real WebRTC session.
   await page.evaluate(() => {

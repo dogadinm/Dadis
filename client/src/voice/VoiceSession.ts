@@ -1,0 +1,177 @@
+import type { RoomAccessProvider } from "./RoomAccessProvider";
+import type { CreateVoiceEngine, VoiceEngine, VoiceSnapshot } from "./VoiceEngine";
+import { VoiceError } from "./VoiceError";
+
+export interface VoiceSessionOptions {
+  createEngine: CreateVoiceEngine;
+  access: RoomAccessProvider;
+}
+
+export type VoiceCall = Omit<VoiceSnapshot, "phase"> & {
+  readonly room: string;
+  readonly name: string;
+};
+
+export type VoiceSessionState = Readonly<
+  {
+    busy: boolean;
+    error: VoiceError | null;
+  } & (
+    | { phase: "disconnected" | "connecting" | "disconnecting"; call: null }
+    | { phase: VoiceSnapshot["phase"]; call: VoiceCall }
+  )
+>;
+
+export function isMicEnabled(call: VoiceCall | null) {
+  return call?.members.find((member) => member.isLocal)?.micOn ?? false;
+}
+
+interface Attempt {
+  controller: AbortController;
+  engine?: VoiceEngine;
+  closing?: Promise<void>;
+}
+
+const idle = { phase: "disconnected", call: null, busy: false, error: null } as const;
+
+export class VoiceSession {
+  private readonly options: VoiceSessionOptions;
+  private readonly listeners = new Set<() => void>();
+  private current: Attempt | null = null;
+  private state: VoiceSessionState = idle;
+
+  constructor(options: VoiceSessionOptions) {
+    this.options = options;
+  }
+
+  getSnapshot = (): VoiceSessionState => this.state;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  clearError() {
+    if (this.state.error) this.update({ ...this.state, error: null });
+  }
+
+  async join(room: string, name: string): Promise<boolean> {
+    if (this.current) return false;
+    const attempt: Attempt = { controller: new AbortController() };
+    const { signal } = attempt.controller;
+    this.current = attempt;
+    this.update({ ...idle, phase: "connecting" });
+
+    try {
+      signal.throwIfAborted();
+      const access = await this.options.access.request(room, name, signal);
+      signal.throwIfAborted();
+
+      const engine = this.createEngine(attempt, access.room, access.name);
+      attempt.engine = engine;
+      await engine.join(access.url, access.token);
+      signal.throwIfAborted();
+      if (!this.state.call) throw new VoiceError("connection");
+      return true;
+    } catch (cause) {
+      if (signal.aborted) {
+        // A canceled join must finish its own cleanup before the caller can retry.
+        await attempt.closing;
+      } else {
+        const error = cause instanceof VoiceError ? cause : new VoiceError("connection", cause);
+        await this.close(attempt, error);
+      }
+      return false;
+    }
+  }
+
+  leave(): Promise<void> {
+    return this.current ? this.close(this.current, null) : Promise.resolve();
+  }
+
+  setMicEnabled(enabled: boolean) {
+    return this.control(async (engine, signal) => {
+      await engine.setMicEnabled(enabled);
+      if (!signal.aborted && enabled && this.state.call?.deafened) engine.setDeafened(false);
+    });
+  }
+
+  setDeafened(deafened: boolean) {
+    return this.control(async (engine, signal) => {
+      // Restoring playback never unmutes the local microphone.
+      if (deafened && isMicEnabled(this.state.call)) await engine.setMicEnabled(false);
+      if (!signal.aborted) engine.setDeafened(deafened);
+    });
+  }
+
+  retryPlayback() {
+    return this.control((engine) => engine.retryPlayback());
+  }
+
+  setUserVolume(id: string, volume: number) {
+    if (!this.state.call || !Number.isFinite(volume)) return;
+    this.current?.engine?.setUserVolume(id, Math.max(0, Math.min(1, volume)));
+  }
+
+  private createEngine(attempt: Attempt, room: string, name: string) {
+    const { signal } = attempt.controller;
+    return this.options.createEngine({
+      onChange: ({ phase, ...audio }) => {
+        if (signal.aborted) return;
+        this.update({ ...this.state, phase, call: { ...audio, room, name } });
+      },
+      onDisconnected: () => {
+        if (signal.aborted) return;
+        const kind = this.state.call ? "disconnected" : "connection";
+        attempt.controller.abort();
+        this.current = null;
+        this.update({ ...idle, error: new VoiceError(kind) });
+      },
+    });
+  }
+
+  private close(attempt: Attempt, error: VoiceError | null) {
+    if (attempt.closing) return attempt.closing;
+    if (attempt.controller.signal.aborted) return Promise.resolve();
+    // Invalidate pending requests and SDK callbacks before beginning async teardown.
+    attempt.controller.abort();
+    // A subscriber may call leave again when it sees "disconnecting".
+    attempt.closing = this.release(attempt, error).then((reason) => {
+      this.current = null;
+      this.update({ ...idle, error: reason });
+    });
+    this.update({ ...idle, phase: "disconnecting" });
+    return attempt.closing;
+  }
+
+  private async release(attempt: Attempt, error: VoiceError | null) {
+    try {
+      await attempt.engine?.leave();
+    } catch (cause) {
+      error ??= new VoiceError("control", cause);
+    }
+    return error;
+  }
+
+  private async control(action: (engine: VoiceEngine, signal: AbortSignal) => Promise<void>) {
+    const attempt = this.current;
+    if (!attempt?.engine || this.state.busy || this.state.phase !== "connected") return;
+    const { signal } = attempt.controller;
+    this.update({ ...this.state, busy: true, error: null });
+    if (signal.aborted) return;
+    let error = null;
+    try {
+      await action(attempt.engine, signal);
+    } catch (cause) {
+      error = cause instanceof VoiceError ? cause : new VoiceError("control", cause);
+    }
+    if (!signal.aborted) this.update({ ...this.state, busy: false, error });
+  }
+
+  private update(state: VoiceSessionState) {
+    this.state = state;
+    for (const listener of this.listeners) listener();
+  }
+}

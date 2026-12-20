@@ -1,0 +1,435 @@
+.friends {
+  display: flex;
+  height: 100dvh;
+  background: radial-gradient(ellipse at 50% 0%, #232139 0%, #14141e 72%);
+}
+.friends-main {
+  overflow: auto;
+  container-type: inline-size;
+}
+.friends-wrap {
+  width: min(100% - 6cqw, 1120px);
+  margin-inline: auto;
+  padding-bottom: 4vh;
+  --pad: clamp(16px, 3cqw, 36px);
+}
+.friends-top,
+.brand,
+.lake-top,
+.lake-top p {
+  display: flex;
+  align-items: center;
+}
+.friends-top {
+  gap: 16px;
+  height: clamp(68px, 12.5vh, 108px);
+}
+.brand {
+  margin-right: auto;
+  gap: 9px;
+  font-size: 24px;
+  letter-spacing: -0.8px;
+  font-weight: 820;
+}
+.brand img {
+  width: 35px;
+}
+.brand span {
+  font-size: 11px;
+  font-weight: 670;
+  letter-spacing: 0;
+  color: #b7b6ce;
+  padding: 2px 7px;
+  border: 1px solid #ffffff20;
+  border-radius: 6px;
+  margin-left: 4px;
+}
+.identity {
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 680;
+  border-right: 1px solid #ffffff1a;
+  padding-right: 18px;
+}
+.identity .face {
+  width: 34px;
+}
+.friends-top .icon-btn {
+  color: #d3d2e6;
+}
+.lake {
+  container: scene / size;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: clamp(18px, 2.4cqw, 28px);
+  background: #312e60;
+  color: #fff;
+  height: clamp(316px, min(58vh, 58cqw), 585px);
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  box-shadow: 0 16px 42px #05041333;
+}
+.lake .landscape {
+  z-index: -2;
+}
+.lake[data-scene="game"] canvas {
+  filter: hue-rotate(-88deg);
+}
+.lake[data-scene="space"] canvas {
+  filter: hue-rotate(-28deg) saturate(0.75);
+}
+.lake::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(180deg, #12102f33, transparent 38%, transparent 64%, #0c0b2777),
+    radial-gradient(ellipse 52% 43% at top left, #19123fd9, #19123f80 58%, transparent);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #ffffff18;
+}
+.lake-top {
+  align-self: start;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: var(--pad);
+  padding-bottom: 0;
+  gap: 15px;
+  min-width: 0;
+  text-shadow: 0 2px 8px #11112b88;
+}
+.lake-top > div,
+.room-copy {
+  min-width: 0;
+}
+.lake h1 {
+  display: block;
+  line-height: 1.24;
+  letter-spacing: -0.03em;
+  font-size: clamp(24px, 3.65cqw, 42px);
+}
+.lake h1,
+.room-link strong,
+.current-call span,
+.room-chat h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lake-top p {
+  color: #e5e2ff;
+  font-size: clamp(13px, 1.6cqw, 16px);
+  gap: 8px;
+  font-weight: 620;
+  margin-top: 7px;
+}
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.live::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: var(--online);
+  border-radius: 50%;
+  margin-left: 6px;
+}
+.open-chat {
+  border-radius: 12px;
+  border: 1px solid #ffffff29;
+  padding: 10px 15px;
+  color: white;
+  font-weight: 685;
+  background: #211e4888;
+  gap: 8px;
+}
+.open-chat:hover,
+.open-chat[aria-expanded="true"] {
+  background: #524880;
+}
+.lake .stage-people {
+  gap: clamp(14px, 5cqw, 70px);
+  margin: 0;
+}
+.lake .player {
+  gap: clamp(12px, 2vh, 18px);
+}
+.lake .player .face {
+  width: clamp(52px, min(10cqw, 13vh), 118px);
+}
+.lake .player-tag {
+  padding: 4px 11px;
+  font-size: clamp(12px, 1.5cqw, 15px);
+}
+.quiet-room {
+  justify-self: center;
+  padding: 7px 15px;
+  border-radius: 12px;
+  color: #fff;
+  background: #221e43c9;
+}
+.lake .stage-controls {
+  align-self: end;
+  margin: 0 0 var(--pad);
+  gap: 12px;
+  --size: clamp(46px, 7.8vh, 58px);
+}
+.lake .stage-controls .icon-btn {
+  height: var(--size);
+  width: var(--size);
+  background: #211f3ccf;
+  border-color: #ffffff38;
+}
+.lake .stage-controls .muted {
+  background: #542f47;
+}
+.lake .stage-controls .icon-btn:hover {
+  background: #484265;
+}
+.call-action {
+  gap: 10px;
+  border-radius: 15px;
+  height: var(--size);
+  padding: 0 clamp(20px, 3.5cqw, 34px);
+  font-size: clamp(14px, 1.8cqw, 17px);
+  font-weight: 790;
+  color: #1c1434;
+  background: var(--accent);
+  box-shadow:
+    0 6px 24px #14102145,
+    inset 0 1px #ffffff40;
+}
+.call-action svg {
+  stroke-width: 2.25;
+}
+.call-action.hangup {
+  background: #ff8291;
+}
+.call-action:hover:enabled {
+  color: #1c1434;
+  filter: brightness(1.09);
+}
+.room-heading {
+  justify-content: space-between;
+  margin: clamp(18px, 4.5vh, 44px) 0 clamp(12px, 2.2vh, 24px);
+}
+.room-heading h2 {
+  font-size: clamp(17px, 2.3cqw, 23px);
+  font-weight: 760;
+  letter-spacing: -0.4px;
+}
+.room-heading button {
+  gap: 5px;
+  color: var(--accent);
+  font-weight: 720;
+  line-height: 30px;
+}
+.room-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(12px, 2cqw, 22px);
+}
+.room-link {
+  gap: clamp(12px, 1.8cqw, 19px);
+  border-radius: 18px;
+  border: 1px solid #ffffff12;
+  background: #21212f;
+  text-align: left;
+  min-width: 0;
+  padding: clamp(14px, 2.6vh, 26px) clamp(14px, 2.1cqw, 24px);
+}
+.room-link:hover {
+  background: #29283a;
+  border-color: rgb(var(--rgb) / 0.4);
+}
+.room-art {
+  width: clamp(46px, 6cqw, 65px);
+  border-radius: 14px;
+}
+.room-copy {
+  margin-right: auto;
+}
+.room-link strong {
+  display: block;
+  font-size: clamp(15px, 1.95cqw, 19px);
+}
+.room-link small {
+  display: block;
+  font-size: clamp(12px, 1.5cqw, 14px);
+  color: #b1b1c9;
+  margin-top: 3px;
+  font-weight: 570;
+}
+.room-link svg {
+  color: var(--dim);
+}
+.room-stack {
+  display: flex;
+  padding-left: 10px;
+}
+.room-stack .face {
+  width: clamp(28px, 3.8cqw, 42px);
+  border-radius: 50%;
+  margin-left: -10px;
+  box-shadow: 0 0 0 3px #21212f;
+}
+.current-call {
+  gap: 6px;
+  border-radius: 12px;
+  padding: 5px 8px 5px 14px;
+  background: #202c33;
+  margin-bottom: 12px;
+}
+@container (min-width: 691px) {
+  .current-call + .lake {
+    --pad: clamp(16px, 2.4cqw, 26px);
+    height: clamp(284px, min(58vh - 56px, 58cqw), 585px);
+  }
+}
+@container scene (max-height: 340px) {
+  .lake-top {
+    padding: 16px 20px 0;
+  }
+  .lake h1 {
+    font-size: clamp(23px, 3.8cqw, 29px);
+  }
+  .lake-top p {
+    margin-top: 3px;
+    font-size: 13px;
+  }
+  .lake .player .face {
+    width: clamp(45px, min(12cqw, 23cqh), 74px);
+  }
+  .lake .player {
+    gap: 11px;
+  }
+  .lake .player-tag {
+    font-size: 12px;
+    padding: 3px 8px;
+  }
+  .lake .stage-controls {
+    --size: 46px;
+    margin-bottom: 16px;
+  }
+}
+.current-call button:first-child {
+  min-width: 0;
+  gap: 10px;
+  font-weight: 680;
+  color: var(--online);
+  margin-right: auto;
+}
+.friends .demo-info {
+  margin-top: 18px;
+}
+.friends dialog p {
+  overflow-wrap: anywhere;
+}
+.primary:disabled {
+  opacity: 0.5;
+}
+.room-chat {
+  width: clamp(330px, 28vw, 430px);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  --gutter: 16px;
+}
+.room-chat .heading {
+  padding: 18px var(--gutter);
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.room-chat .message {
+  gap: 10px;
+}
+.room-chat .face {
+  width: 32px;
+}
+.room-chat .compose-line {
+  gap: 4px;
+  padding: 6px;
+}
+.room-chat .bubble p {
+  font-size: 13px;
+}
+@media (max-width: 759px) {
+  .room-chat {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(410px, 100%);
+    box-shadow: 0 0 65px #07071099;
+  }
+}
+@container (max-width: 690px) {
+  .room-links {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+  .room-link {
+    padding: 10px 13px;
+    border-radius: 14px;
+  }
+  .room-art {
+    width: 40px;
+    border-radius: 11px;
+  }
+  .room-link small {
+    margin-top: 0;
+  }
+  .friends-top {
+    height: 62px;
+    gap: 10px;
+  }
+  .brand {
+    font-size: 21px;
+    gap: 5px;
+  }
+  .brand img {
+    width: 30px;
+  }
+  .identity {
+    font-size: 13px;
+    gap: 8px;
+    padding-right: 12px;
+  }
+  .identity .face {
+    width: 30px;
+  }
+  .room-heading {
+    margin: 12px 0 8px;
+  }
+  .lake {
+    height: clamp(254px, 49vh, 375px);
+  }
+  .lake .stage-people {
+    gap: 3.5cqw;
+  }
+  .lake .player .face {
+    width: clamp(45px, 13cqw, 75px);
+  }
+  .lake .player-tag {
+    padding: 3px 6px;
+    font-size: 11px;
+    gap: 3px;
+  }
+  .lake .stage-controls {
+    --size: 42px;
+    gap: 8px;
+  }
+  .open-chat {
+    padding: 8px;
+  }
+  .open-chat span {
+    display: none;
+  }
+  .lake-top p {
+    margin-top: 3px;
+    font-size: 12px;
+  }
+}

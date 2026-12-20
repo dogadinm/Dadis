@@ -79,15 +79,20 @@ impl Config {
         ensure!(
             matches!(uri.scheme_str(), Some("ws" | "wss"))
                 && uri.host().is_some_and(|host| !host.is_empty())
-                && !self.livekit_url.contains('@')
+                && !self.livekit_url.contains(['@', '#'])
                 && uri.query().is_none(),
             "LIVEKIT_URL должен быть адресом ws:// или wss:// без учётных данных"
         );
-        if self.profile == Profile::Production {
+        if uri.scheme_str() == Some("ws") {
             ensure!(
-                uri.scheme_str() == Some("wss"),
-                "Для production нужен LIVEKIT_URL с wss://"
+                self.profile == Profile::Development
+                    && uri.host().is_some_and(|host| {
+                        host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost")
+                    }),
+                "Адрес ws:// допустим только в разработке на localhost или 127.0.0.1. Используйте wss://"
             );
+        }
+        if self.profile == Profile::Production {
             ensure!(
                 self.api_key.trim() != "devkey",
                 "Замените тестовый LIVEKIT_API_KEY"
@@ -191,6 +196,7 @@ mod tests {
             "ws://",
             "wss://key@example.test",
             "wss://example.test?token=x",
+            "wss://example.test#fragment",
         ] {
             let config = Config {
                 livekit_url: url.into(),
@@ -198,6 +204,21 @@ mod tests {
             };
             assert!(config.validate().is_err());
         }
+    }
+
+    #[test]
+    fn development_requires_wss_for_remote_media() {
+        let mut config = sample();
+        for url in [
+            "ws://127.0.0.1:7880",
+            "ws://localhost:7880",
+            "wss://media.test",
+        ] {
+            config.livekit_url = url.into();
+            config.validate().unwrap();
+        }
+        config.livekit_url = "ws://media.test:7880".into();
+        assert!(config.validate().is_err());
     }
 
     #[test]

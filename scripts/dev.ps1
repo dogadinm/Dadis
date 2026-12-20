@@ -100,6 +100,7 @@ $address = Get-DadisSetting 'SERVER_ADDR' '127.0.0.1:3000'
 if ($address -notmatch '^(127\.0\.0\.1|localhost):([1-9]\d{0,4})$') {
     throw 'Set SERVER_ADDR to a local address, for example 127.0.0.1:3000.'
 }
+$serverHost = $Matches[1]
 $port = [int]$Matches[2]
 if ($port -gt 65535 -or $port -in 7880, 7881) { throw 'Invalid or reserved SERVER_ADDR port.' }
 $url = "http://$address/"
@@ -115,11 +116,14 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Client dependency installation failed.' }
     }
     if ($Desktop) {
+        $previousHost = $env:VITE_DADIS_LOCAL_HOST
         $previousPort = $env:VITE_DADIS_LOCAL_PORT
         try {
+            $env:VITE_DADIS_LOCAL_HOST = $serverHost
             $env:VITE_DADIS_LOCAL_PORT = "$port"
             npm.cmd --prefix client run desktop:build
         } finally {
+            $env:VITE_DADIS_LOCAL_HOST = $previousHost
             $env:VITE_DADIS_LOCAL_PORT = $previousPort
         }
     } else {

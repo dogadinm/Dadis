@@ -585,7 +585,7 @@ dependencies = [
 
 [[package]]
 name = "dadis-desktop"
-version = "0.2.0"
+version = "0.2.2"
 dependencies = [
  "tauri",
  "tauri-build",

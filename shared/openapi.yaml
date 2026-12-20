@@ -7,7 +7,7 @@ paths:
     get:
       operationId: requestRoomToken
       summary: Получить токен для входа в комнату LiveKit
-      description: Прототип проверяет длину значений после удаления пробелов по краям.
+      description: Длина считается в кодовых точках Unicode после удаления пробельных символов по краям.
       parameters:
         - name: room
           in: query

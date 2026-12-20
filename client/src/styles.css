@@ -131,10 +131,16 @@ label { display: block; font-size: 14px; color: #d6d9e7; font-weight: 550; margi
   padding: 0 22px;
   font-weight: 650;
 }
-#join-form .primary {
-  width: 100%;
-  height: 48px;
+.join-actions {
+  display: flex;
+  gap: 10px;
   margin-top: 26px;
+}
+#cancel-join { padding-inline: 16px; }
+.join-actions .primary {
+  flex: 1;
+  height: 48px;
+  padding-inline: 12px;
   font-size: 15px;
   box-shadow: 0 4px 20px #7455fe1c;
 }
@@ -164,7 +170,20 @@ h2 { font-size: 20px; letter-spacing: -.4px; }
 
 .connected { gap: 8px; color: var(--green); font-size: 14px; font-weight: 550; }
 .connected::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 9px #63deb477; }
+.connected.reconnecting { color: var(--accent); }
+.connected.reconnecting::before { box-shadow: none; }
 #call-panel { width: min(100%, 520px); }
+.playback-warning {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+  color: var(--accent);
+  margin-top: 16px;
+}
+.playback-warning button { padding: 8px 12px; }
 .room-heading { gap: 10px; margin-bottom: 23px; }
 .room-heading > svg { color: var(--accent); flex: none; }
 .count { margin-left: auto; gap: 6px; color: var(--muted); font-size: 14px; }
@@ -238,7 +257,7 @@ li:nth-child(even) .avatar { color: #8ed7ff; background: #1b3852; }
   .audio-mark div svg { width: 25px; }
   .hint { margin-block: 6px 16px; }
   .input-wrap + label { margin-top: 12px; }
-  #join-form .primary { margin-top: 18px; }
+  .join-actions { margin-top: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important; }

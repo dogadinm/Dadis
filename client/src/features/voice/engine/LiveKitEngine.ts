@@ -1,0 +1,135 @@
+import type { Room } from "livekit-client";
+import { VoiceError, type VoiceEngine, type VoiceEvents } from "../../../voice";
+import { RemoteAudio } from "./RemoteAudio";
+
+export class LiveKitEngine implements VoiceEngine {
+  private readonly events: VoiceEvents;
+  private readonly audio = new RemoteAudio();
+  private room: Room | null = null;
+  private closed = false;
+  private ready = false;
+
+  constructor(events: VoiceEvents) {
+    this.events = events;
+  }
+
+  async join(url: string, token: string) {
+    const sdk = await import("livekit-client");
+    if (this.closed) return;
+
+    const room = new sdk.Room({
+      audioCaptureDefaults: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+    this.room = room;
+    this.listen(room, sdk);
+    await room.connect(url, token);
+    if (this.closed) return;
+
+    await this.setMicEnabled(true);
+    if (this.closed) return;
+    try {
+      await room.startAudio();
+    } catch (cause) {
+      // The SDK marks blocked playback before rejecting. Keep the room open
+      // so a user gesture can retry playback without reacquiring the mic.
+      if (room.canPlaybackAudio) throw new VoiceError("playback", cause);
+    }
+    if (this.closed) return;
+    this.ready = true;
+    this.publish();
+  }
+
+  async leave() {
+    const room = this.room;
+    this.close();
+    await room?.disconnect();
+  }
+
+  async setMicEnabled(enabled: boolean) {
+    if (!this.room) return;
+    try {
+      const publication = await this.room.localParticipant.setMicrophoneEnabled(enabled);
+      // A permission prompt can outlive the room that requested it.
+      if (this.closed) publication?.track?.stop();
+    } catch (cause) {
+      throw new VoiceError("microphone", cause);
+    }
+    this.publish();
+  }
+
+  setDeafened(on: boolean) {
+    this.audio.setDeafened(on);
+    this.publish();
+  }
+
+  setUserVolume(id: string, volume: number) {
+    this.audio.setVolume(id, volume);
+    this.publish();
+  }
+
+  async retryPlayback() {
+    try {
+      await this.room?.startAudio();
+    } catch (cause) {
+      throw new VoiceError("playback", cause);
+    }
+    this.publish();
+  }
+
+  private close() {
+    this.closed = true;
+    this.room = null;
+    this.audio.clear();
+  }
+
+  private listen(room: Room, { RoomEvent, RemoteAudioTrack }: typeof import("livekit-client")) {
+    const update = () => this.publish();
+    room
+      .on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+        if (this.closed || !(track instanceof RemoteAudioTrack)) return;
+        this.audio.attach(track, participant.identity);
+        update();
+      })
+      .on(RoomEvent.TrackUnsubscribed, (track) => this.audio.detach(track))
+      .on(RoomEvent.ParticipantConnected, update)
+      .on(RoomEvent.ParticipantDisconnected, (participant) => {
+        this.audio.forget(participant.identity);
+        update();
+      })
+      .on(RoomEvent.TrackMuted, update)
+      .on(RoomEvent.TrackUnmuted, update)
+      .on(RoomEvent.LocalTrackPublished, update)
+      .on(RoomEvent.LocalTrackUnpublished, update)
+      .on(RoomEvent.ActiveSpeakersChanged, update)
+      .on(RoomEvent.AudioPlaybackStatusChanged, update)
+      .on(RoomEvent.ConnectionStateChanged, update)
+      .on(RoomEvent.Disconnected, () => {
+        if (this.closed) return;
+        this.close();
+        this.events.onDisconnected();
+      });
+  }
+
+  private publish() {
+    const room = this.room;
+    if (!room || !this.ready || room.state === "disconnected") return;
+    const participants = [room.localParticipant, ...room.remoteParticipants.values()];
+    this.events.onChange({
+      phase: room.state === "connected" ? "connected" : "reconnecting",
+      deafened: this.audio.deafened,
+      playbackBlocked: !room.canPlaybackAudio,
+      members: participants.map((participant) => ({
+        id: participant.identity,
+        name: participant.name || participant.identity,
+        isLocal: participant === room.localParticipant,
+        micOn: participant.isMicrophoneEnabled,
+        speaking: participant.isSpeaking,
+        volume: this.audio.volumeFor(participant.identity),
+      })),
+    });
+  }
+}

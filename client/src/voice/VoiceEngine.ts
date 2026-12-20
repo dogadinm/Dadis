@@ -1,0 +1,33 @@
+export interface ParticipantInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly isLocal: boolean;
+  readonly micOn: boolean;
+  readonly speaking: boolean;
+  readonly volume: number;
+}
+
+export interface VoiceSnapshot {
+  readonly phase: "connected" | "reconnecting";
+  readonly members: readonly ParticipantInfo[];
+  readonly deafened: boolean;
+  readonly playbackBlocked: boolean;
+}
+
+export interface VoiceEvents {
+  onChange(snapshot: VoiceSnapshot): void;
+  onDisconnected(): void;
+}
+
+// One instance owns one connection attempt, including its media and callbacks.
+export interface VoiceEngine {
+  // Publish the initial snapshot before resolving a successful join.
+  join(url: string, token: string): Promise<void>;
+  leave(): Promise<void>;
+  setMicEnabled(enabled: boolean): Promise<void>;
+  setDeafened(deafened: boolean): void;
+  setUserVolume(id: string, volume: number): void;
+  retryPlayback(): Promise<void>;
+}
+
+export type CreateVoiceEngine = (events: VoiceEvents) => VoiceEngine;
