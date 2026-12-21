@@ -8,6 +8,7 @@ export type VoiceErrorKind =
   | "server"
   | "invalidResponse"
   | "microphone"
+  | "activation"
   | "devices"
   | "playback"
   | "connection"

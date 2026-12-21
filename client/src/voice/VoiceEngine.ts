@@ -1,3 +1,5 @@
+import type { VoiceError } from "./VoiceError";
+
 export interface ParticipantInfo {
   readonly id: string;
   readonly name: string;
@@ -12,11 +14,14 @@ export interface VoiceSnapshot {
   readonly members: readonly ParticipantInfo[];
   readonly deafened: boolean;
   readonly playbackBlocked: boolean;
+  // Present in level-triggered mode. micOn remains the user's mute switch.
+  readonly voiceActive?: boolean;
 }
 
 export interface VoiceEvents {
   onChange(snapshot: VoiceSnapshot): void;
   onDisconnected(): void;
+  onError?(error: VoiceError): void;
 }
 
 export interface AudioRoute {
@@ -26,6 +31,7 @@ export interface AudioRoute {
 
 export interface VoiceJoinOptions {
   readonly devices?: AudioRoute;
+  readonly voiceThresholdDb?: number;
   // When false, skip microphone capture entirely until explicitly enabled.
   readonly micEnabled: boolean;
 }
@@ -37,6 +43,7 @@ export interface VoiceEngine {
   leave(): Promise<void>;
   setMicEnabled(enabled: boolean): Promise<void>;
   setTalkHeld?(held: boolean): Promise<void>;
+  setVoiceActivation?(thresholdDb: number | null): Promise<void>;
   setDevices?(devices: AudioRoute): Promise<void>;
   setDeafened(deafened: boolean): void;
   setUserVolume(id: string, volume: number): void;

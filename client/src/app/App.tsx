@@ -29,7 +29,9 @@ export default function App({
     return { ...saved, audio: { ...saved.audio, outputId: "" } };
   });
   const { server, name, room, accent, audio } = settings;
-  const { inputId, outputId, pushToTalk, talkKey } = audio;
+  const { inputId, outputId, mode, talkKey } = audio;
+  const pushToTalk = mode === "ptt";
+  const voiceThresholdDb = mode === "voice" ? audio.thresholdDb : undefined;
   const [session, setSession] = useState(() => createSession(server));
   const [startMic, setStartMic] = useState(true);
   const { call, phase, busy, error } = useVoiceSession(session);
@@ -54,14 +56,20 @@ export default function App({
     const state = session.getSnapshot();
     if (state.phase === "connected" && !state.busy) {
       // Switching modes must never leave the old open mic transmitting.
-      if (next.pushToTalk && isMicEnabled(state.call)) {
+      if (next.mode === "ptt" && mode === "open" && isMicEnabled(state.call)) {
         await session.setMicEnabled(false);
         const current = session.getSnapshot();
         if (current.phase !== "connected" || isMicEnabled(current.call)) return false;
       }
-      if (inputId !== next.inputId || outputId !== next.outputId) {
+      const routeChanged = inputId !== next.inputId || outputId !== next.outputId;
+      if (routeChanged) {
         const applied = await session.setDevices({ inputId: next.inputId, outputId: next.outputId });
         if (!applied) return false;
+      }
+      const threshold = next.mode === "voice" ? next.thresholdDb : undefined;
+      if (threshold !== voiceThresholdDb && !(await session.setVoiceActivation(threshold ?? null))) {
+        if (routeChanged) await session.setDevices({ inputId, outputId });
+        return false;
       }
     } else if (state.phase !== "disconnected") return false;
     if (server !== address && state.phase === "disconnected") {
@@ -70,7 +78,7 @@ export default function App({
     }
     settingsStore.saveAccent(color);
     settingsStore.saveAudio(next);
-    if (pushToTalk !== next.pushToTalk) setStartMic(false);
+    if (mode !== next.mode && (next.mode === "ptt" || mode !== "open")) setStartMic(false);
     setSettings((current) => ({
       ...current,
       audio: next,
@@ -88,6 +96,7 @@ export default function App({
   async function join(target: string, user: string, micEnabled: boolean) {
     const joined = await session.join(target, user, {
       micEnabled: !pushToTalk && micEnabled,
+      voiceThresholdDb,
       devices: inputId || outputId ? { inputId, outputId } : undefined,
     });
     if (!joined) return;
@@ -150,6 +159,7 @@ export default function App({
             room={room}
             joining={phase === "connecting"}
             leaving={phase === "disconnecting"}
+            voiceMode={mode === "voice"}
             talkKey={pushToTalk ? talkKey : undefined}
             micOn={!pushToTalk && startMic}
             onMic={() => {

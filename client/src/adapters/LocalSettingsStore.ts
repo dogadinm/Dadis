@@ -5,6 +5,7 @@ import {
   type ClientSettings,
   type SettingsStore,
 } from "../features/settings/SettingsStore";
+import { normalizeThresholdDb } from "../shared/activation";
 import { normalizeServerUrl } from "../shared/serverUrl";
 import { trimJoinValue } from "../shared/validation";
 
@@ -36,10 +37,13 @@ function loadAudio(): AudioSettings {
   try {
     const value = JSON.parse(read(keys.audio) ?? "null");
     if (!value || typeof value !== "object") return defaultAudio;
+    // Older clients stored a boolean. Keep their PTT preference on upgrade.
+    const mode = value.mode ?? (value.pushToTalk === true ? "ptt" : "open");
     return {
       inputId: typeof value.inputId === "string" ? value.inputId : "",
       outputId: typeof value.outputId === "string" ? value.outputId : "",
-      pushToTalk: value.pushToTalk === true,
+      mode: mode === "ptt" || mode === "voice" ? mode : "open",
+      thresholdDb: normalizeThresholdDb(value.thresholdDb),
       talkKey: value.talkKey === "F9" || value.talkKey === "F10" ? value.talkKey : "F8",
     };
   } catch {
@@ -65,8 +69,8 @@ export class LocalSettingsStore implements SettingsStore {
     };
   }
 
-  saveAudio({ inputId, outputId, pushToTalk, talkKey }: AudioSettings) {
-    save(keys.audio, JSON.stringify({ inputId, outputId, pushToTalk, talkKey }));
+  saveAudio({ inputId, outputId, mode, thresholdDb, talkKey }: AudioSettings) {
+    save(keys.audio, JSON.stringify({ inputId, outputId, mode, thresholdDb, talkKey }));
   }
 
   saveAccent(accent: Accent) {

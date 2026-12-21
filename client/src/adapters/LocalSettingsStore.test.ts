@@ -75,16 +75,37 @@ it("allows calls with defaults when storage is disabled", () => {
   expect(() => store.saveLastRoom("команда", "Лена")).not.toThrow();
 });
 
-it("persists route and shortcut preferences and rejects corrupted audio settings", () => {
+it("keeps the previous shortcut mode on upgrade and saves the new mode and sensitivity", () => {
   const { store, values } = setup();
-  const audio = { inputId: "mic", outputId: "phones", pushToTalk: true, talkKey: "F10" as const };
-  store.saveAudio(audio);
-  expect(new LocalSettingsStore(fallback).load().audio).toEqual(audio);
+  const previous = { inputId: "mic", outputId: "phones", pushToTalk: true, talkKey: "F10" };
+  values.set("dadis-audio", JSON.stringify(previous));
+  const audio = store.load().audio;
+  expect(audio).toEqual({
+    ...defaultAudio,
+    inputId: "mic",
+    outputId: "phones",
+    mode: "ptt",
+    talkKey: "F10",
+  });
+  const next = { ...audio, mode: "voice" as const, thresholdDb: -42 };
+  store.saveAudio(next);
+  expect(new LocalSettingsStore(fallback).load().audio).toEqual(next);
+  expect(JSON.parse(values.get("dadis-audio")!)).toEqual(next);
+});
+
+it("rejects corrupted audio settings", () => {
+  const { store, values } = setup();
   values.set("dadis-audio", "bad json");
   expect(store.load().audio).toEqual(defaultAudio);
   values.set(
     "dadis-audio",
-    JSON.stringify({ talkKey: "invalid", inputId: 4, outputId: false, pushToTalk: "false" }),
+    JSON.stringify({
+      talkKey: "invalid",
+      inputId: 4,
+      outputId: false,
+      mode: "invalid",
+      thresholdDb: "-55",
+    }),
   );
   expect(store.load().audio).toEqual(defaultAudio);
 });

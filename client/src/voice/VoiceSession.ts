@@ -67,10 +67,14 @@ export class VoiceSession {
   async join(
     room: string,
     name: string,
-    { micEnabled, devices }: VoiceJoinOptions = { micEnabled: true },
+    { micEnabled, devices, voiceThresholdDb }: VoiceJoinOptions = { micEnabled: true },
   ): Promise<boolean> {
     if (this.current) return false;
-    const options = { micEnabled, ...(devices && { devices: { ...devices } }) };
+    const options = {
+      micEnabled,
+      ...(devices && { devices: { ...devices } }),
+      ...(voiceThresholdDb !== undefined && { voiceThresholdDb }),
+    };
     const attempt: Attempt = { controller: new AbortController() };
     const { signal } = attempt.controller;
     this.current = attempt;
@@ -83,6 +87,9 @@ export class VoiceSession {
 
       const engine = this.createEngine(attempt, access.room, access.name);
       attempt.engine = engine;
+      // Never downgrade voice activation to a continuously open microphone.
+      if (voiceThresholdDb !== undefined && !engine.setVoiceActivation)
+        throw new VoiceError("activation");
       await engine.join(access.url, access.token, options);
       signal.throwIfAborted();
       if (!this.state.call) throw new VoiceError("connection");
@@ -132,6 +139,28 @@ export class VoiceSession {
     }
   }
 
+  async setVoiceActivation(thresholdDb: number | null) {
+    let applied = false;
+    await this.control(async (engine, signal) => {
+      if (!engine.setVoiceActivation) throw new VoiceError("activation");
+      if (this.current?.talking) await this.setTalking(false);
+      if (signal.aborted) return;
+      // Do not turn a gated mic into an open one without a fresh user action.
+      if (thresholdDb === null && isMicEnabled(this.state.call)) {
+        await engine.setMicEnabled(false);
+        if (signal.aborted) return;
+        if (isMicEnabled(this.state.call)) throw new VoiceError("microphone");
+      }
+      try {
+        await engine.setVoiceActivation(thresholdDb);
+        applied = !signal.aborted;
+      } catch (reason) {
+        throw new VoiceError("activation", reason);
+      }
+    });
+    return applied;
+  }
+
   async setDevices(devices: AudioRoute) {
     const route = { ...devices };
     let applied = false;
@@ -175,6 +204,9 @@ export class VoiceSession {
         if (signal.aborted) return;
         this.update({ ...this.state, phase, call: { ...audio, room, name } });
         if (!signal.aborted && phase === "reconnecting" && attempt.talking) void this.setTalking(false);
+      },
+      onError: (error) => {
+        if (!signal.aborted) this.update({ ...this.state, error });
       },
       onDisconnected: () => {
         if (signal.aborted) return;
@@ -221,7 +253,7 @@ export class VoiceSession {
     } catch (cause) {
       error = cause instanceof VoiceError ? cause : new VoiceError("control", cause);
     }
-    if (!signal.aborted) this.update({ ...this.state, busy: false, error });
+    if (!signal.aborted) this.update({ ...this.state, busy: false, error: error ?? this.state.error });
   }
 
   private update(state: VoiceSessionState) {

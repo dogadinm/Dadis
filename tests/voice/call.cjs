@@ -30,7 +30,7 @@ async function client(browser, name) {
         await new Promise((resolve) => { window.grantMic = resolve; });
         window.delayMic = false;
       }
-      const stream = await capture(options);
+      const stream = await (window.syntheticCapture || capture)(options);
       window.lastCapture = stream;
       return stream;
     };
@@ -91,10 +91,10 @@ async function volume(page, expected) {
 }
 
 // Measure samples decoded from the other browser's WebRTC track, not just DOM state.
-async function sound(page) {
+async function sound(page, audible = true) {
   await page.waitForFunction(() => document.querySelectorAll("#participants li").length === 2);
   await volume(page, 1);
-  const peak = await page.evaluate(async () => {
+  const matched = await page.evaluate(async (expectSound) => {
     const context = new AudioContext();
     try {
       await context.resume();
@@ -103,18 +103,22 @@ async function sound(page) {
       const analyser = context.createAnalyser();
       source.connect(analyser);
       const samples = new Float32Array(analyser.fftSize);
-      let max = 0;
-      for (let i = 0; i < 160 && max < 0.001; i++) {
+      let quietFrames = 0;
+      for (let i = 0; i < 160; i++) {
         await new Promise((resolve) => setTimeout(resolve, 50));
         analyser.getFloatTimeDomainData(samples);
-        for (const sample of samples) max = Math.max(max, Math.abs(sample));
+        const signal = samples.some((sample) => Math.abs(sample) >= 0.001);
+        if (expectSound && signal) return true;
+        // Wait for buffered Opus packets to drain, then require sustained silence.
+        quietFrames = signal ? 0 : quietFrames + 1;
+        if (!expectSound && quietFrames >= 8) return true;
       }
-      return max;
+      return false;
     } finally {
       await context.close();
     }
-  });
-  assert.ok(peak >= 0.001, "No audio samples on the remote track");
+  }, audible);
+  assert.ok(matched, audible ? "No audio samples on the remote track" : "Remote track did not go quiet");
 }
 
 async function leave(page) {
@@ -297,6 +301,85 @@ async function pushToTalk(browser, peer) {
   }
 }
 
+async function voiceActivation(browser, peer) {
+  const page = await client(browser, "Eve");
+  const save = "dialog[open] button[type=submit]";
+  const setLevel = (level) => page.evaluate((value) => { window.micGain.gain.value = value; }, level);
+  async function checkGate(active) {
+    await page.waitForSelector('#mic-btn[aria-pressed="true"]');
+    await page.waitForSelector(`#voice-activity[data-active="${active}"]`);
+    const local = page.locator("#participants li:has(.self)");
+    assert.equal(await local.evaluate((row) => row.classList.contains("speaking")), active,
+      "The local avatar must match the voice gate");
+    await sound(peer, active);
+  }
+  try {
+    // A continuous sine at gain 0.006 is about -47 dBFS RMS, audible when the gate opens.
+    await page.evaluate(() => {
+      const context = new AudioContext();
+      const tone = context.createOscillator();
+      const gain = context.createGain();
+      gain.gain.value = 0.006;
+      tone.connect(gain);
+      tone.start();
+      window.micGain = gain;
+      window.syntheticCapture = async () => {
+        await context.resume();
+        const output = context.createMediaStreamDestination();
+        gain.connect(output);
+        output.stream.oninactive = () => gain.disconnect(output);
+        return output.stream;
+      };
+    });
+    await openAudioSettings(page);
+    await page.click("#mode-voice");
+    assert.equal(await page.inputValue("#voice-threshold"), "-38");
+    await page.click(save);
+    if (await page.getAttribute("#join-mic", "aria-pressed") === "true") await page.click("#join-mic");
+    await join(page);
+    await Promise.all([sound(page), waitForRemoteMic(peer, false)]);
+    assert.equal(await page.evaluate(() => window.captureRequests), 0, "Voice mode captured on muted join");
+
+    await page.click("#mic-btn");
+    await checkGate(false);
+    await setLevel(0.18);
+    await checkGate(true);
+    await setLevel(0);
+    await checkGate(false);
+    await setLevel(0.006);
+    await checkGate(false);
+    await reconnect(page);
+    await checkGate(false);
+
+    // Lower the threshold without changing the quiet tone or reopening the microphone.
+    const captures = await page.evaluate(() => window.captureRequests);
+    await openAudioSettings(page);
+    await page.fill("#voice-threshold", "-55");
+    await page.click(save);
+    await checkGate(true);
+    assert.equal(await page.evaluate(() => window.captureRequests), captures, "Threshold change reopened the mic");
+
+    await page.click("#mic-btn");
+    await waitForRemoteMic(peer, false);
+    await setLevel(0.18);
+    await sound(peer, false);
+    await page.waitForSelector('#mic-btn[aria-pressed="false"]');
+    await page.click("#mic-btn");
+    await checkGate(true);
+    await page.click("#deaf-btn");
+    await Promise.all([volume(page, 0), waitForRemoteMic(peer, false)]);
+    await page.click("#deaf-btn");
+    await Promise.all([volume(page, 1), sound(peer, false)]);
+    await page.waitForSelector('#mic-btn[aria-pressed="false"]');
+    await waitForRemoteMic(peer, false);
+    await leave(page);
+    await peer.waitForFunction(() => document.querySelectorAll("#participants li").length === 1);
+    console.log("PASS: voice activation, live sensitivity, muted join, manual mute and playback recovery");
+  } finally {
+    await page.close();
+  }
+}
+
 async function retryBlockedPlayback(page) {
   await page.evaluate(() => { window.blockPlayback = true; });
   await join(page);
@@ -363,6 +446,7 @@ async function test(browser, desktop) {
   await b.waitForFunction(() => document.querySelectorAll("#participants li").length === 1);
   await joinMuted(browser, b);
   await pushToTalk(browser, b);
+  await voiceActivation(browser, b);
   await leave(b);
   console.log("PASS: both clients disconnected cleanly");
 }

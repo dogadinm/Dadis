@@ -6,7 +6,7 @@ import {
   type VoiceEvents,
   type VoiceJoinOptions,
 } from "../../../voice";
-import { LiveKitTalk } from "./LiveKitTalk";
+import { LiveKitMicrophone } from "./LiveKitMicrophone";
 import { RemoteAudio } from "./RemoteAudio";
 
 type DeviceKind = "audioinput" | "audiooutput";
@@ -28,7 +28,7 @@ export class LiveKitEngine implements VoiceEngine {
   private readonly audio = new RemoteAudio();
   private room: Room | null = null;
   private devices: AudioRoute = { inputId: "", outputId: "" };
-  private talk?: LiveKitTalk;
+  private mic?: LiveKitMicrophone;
   private closed = false;
   private ready = false;
 
@@ -39,7 +39,7 @@ export class LiveKitEngine implements VoiceEngine {
   async join(
     url: string,
     token: string,
-    { micEnabled, devices }: VoiceJoinOptions = { micEnabled: true },
+    { micEnabled, devices, voiceThresholdDb }: VoiceJoinOptions = { micEnabled: true },
   ) {
     const sdk = await import("livekit-client");
     if (this.closed) return;
@@ -52,7 +52,11 @@ export class LiveKitEngine implements VoiceEngine {
       },
     });
     this.room = room;
-    this.talk = new LiveKitTalk(room.localParticipant);
+    this.mic = new LiveKitMicrophone(
+      room.localParticipant,
+      () => this.publish(),
+      (error) => this.events.onError?.(error),
+    );
     this.listen(room, sdk);
     // Set routing before the first remote track attaches or local capture starts.
     if (devices) await this.setDevices(devices);
@@ -60,6 +64,7 @@ export class LiveKitEngine implements VoiceEngine {
     await room.connect(url, token);
     if (this.closed) return;
 
+    if (voiceThresholdDb !== undefined) await this.setVoiceActivation(voiceThresholdDb);
     if (micEnabled) await this.setMicEnabled(true);
     if (this.closed) return;
     try {
@@ -81,19 +86,17 @@ export class LiveKitEngine implements VoiceEngine {
   }
 
   async setMicEnabled(enabled: boolean) {
-    if (!this.room) return;
-    try {
-      const publication = await this.room.localParticipant.setMicrophoneEnabled(enabled);
-      // A permission prompt can outlive the room that requested it.
-      if (this.closed) publication?.track?.stop();
-    } catch (cause) {
-      throw new VoiceError("microphone", cause);
-    }
+    await this.mic?.setMicEnabled(enabled);
+    this.publish();
+  }
+
+  async setVoiceActivation(thresholdDb: number | null) {
+    await this.mic?.setVoiceActivation(thresholdDb);
     this.publish();
   }
 
   async setTalkHeld(held: boolean) {
-    await this.talk?.setHeld(held);
+    await this.mic?.setTalkHeld(held);
     this.publish();
   }
 
@@ -144,8 +147,8 @@ export class LiveKitEngine implements VoiceEngine {
 
   private close() {
     this.closed = true;
-    this.talk?.close();
-    this.talk = undefined;
+    this.mic?.close();
+    this.mic = undefined;
     this.room = null;
     this.audio.clear();
   }
@@ -182,18 +185,24 @@ export class LiveKitEngine implements VoiceEngine {
 
   private publish() {
     const room = this.room;
-    if (!room || !this.ready || room.state === "disconnected") return;
+    if (!room || this.closed || !this.ready || room.state === "disconnected") return;
     const participants = [room.localParticipant, ...room.remoteParticipants.values()];
+    // Server speaker events can lag behind the local gate after a pause.
+    const voiceActive = this.mic?.voiceActive;
     this.events.onChange({
       phase: room.state === "connected" ? "connected" : "reconnecting",
       deafened: this.audio.deafened,
       playbackBlocked: !room.canPlaybackAudio,
+      voiceActive,
       members: participants.map((participant) => ({
         id: participant.identity,
         name: participant.name || participant.identity,
         isLocal: participant === room.localParticipant,
         micOn: participant.isMicrophoneEnabled,
-        speaking: participant.isSpeaking,
+        speaking:
+          participant === room.localParticipant && voiceActive !== undefined
+            ? voiceActive
+            : participant.isSpeaking,
         volume: this.audio.volumeFor(participant.identity),
       })),
     });

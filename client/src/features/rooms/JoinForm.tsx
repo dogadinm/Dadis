@@ -9,6 +9,7 @@ interface JoinFormProps {
   room: string;
   joining: boolean;
   leaving: boolean;
+  voiceMode?: boolean;
   talkKey?: string;
   micOn: boolean;
   onMic: () => void;
@@ -25,6 +26,7 @@ export function JoinForm({
   leaving,
   micOn,
   talkKey,
+  voiceMode,
   onMic,
   onNameChange,
   onRoomChange,
@@ -47,7 +49,7 @@ export function JoinForm({
         title={title || "Новая комната"}
         subtitle={
           <>
-            <Headphones size={16} /> Голосовая комната
+            <Headphones size={16} /> {voiceMode ? "Голосовая активация" : "Голосовая комната"}
           </>
         }
         controls={

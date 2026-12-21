@@ -574,6 +574,21 @@ legend {
   gap: 10px;
   font-size: 14px;
 }
+#voice-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+#voice-activity::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#voice-activity[data-active="true"] {
+  color: var(--online);
+}
 .volume input {
   flex: 1;
   min-width: 0;

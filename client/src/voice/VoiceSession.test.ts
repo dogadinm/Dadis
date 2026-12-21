@@ -58,6 +58,9 @@ function setup() {
         micOn = held;
         publish();
       }),
+      setVoiceActivation: vi
+        .fn<NonNullable<VoiceEngine["setVoiceActivation"]>>()
+        .mockResolvedValue(undefined),
       setDevices: vi.fn<NonNullable<VoiceEngine["setDevices"]>>().mockResolvedValue(undefined),
       setDeafened: vi.fn((on: boolean) => {
         deafened = on;
@@ -97,15 +100,21 @@ it("publishes stable snapshots to subscribers and uses the identity returned by 
   expect(listener).not.toHaveBeenCalled();
 });
 
-it("preserves the initial route and muted state throughout a pending join and audio recovery", async () => {
+it("preserves route, activation threshold and mute through a pending join and audio recovery", async () => {
   const { session, connect, createEngine } = setup();
-  const options = { micEnabled: false, devices: { inputId: "usb", outputId: "headphones" } };
+  const options = {
+    micEnabled: false,
+    voiceThresholdDb: -42,
+    devices: { inputId: "usb", outputId: "headphones" },
+  };
   const joining = session.join("lobby", "Alex", options);
   options.micEnabled = true;
+  options.voiceThresholdDb = -15;
   options.devices.inputId = "other";
   expect(await joining).toBe(true);
   expect(connect).toHaveBeenCalledWith("wss://media.test", "test", {
     micEnabled: false,
+    voiceThresholdDb: -42,
     devices: { inputId: "usb", outputId: "headphones" },
   });
   expect(session.getSnapshot().call).not.toHaveProperty("devices");
@@ -117,6 +126,126 @@ it("preserves the initial route and muted state throughout a pending join and au
   expect(engine.setMicEnabled).not.toHaveBeenCalled();
   await session.setMicEnabled(true);
   expect(isMicEnabled(session.getSnapshot().call)).toBe(true);
+});
+
+it("refuses an unsupported activation mode before microphone capture", async () => {
+  const { request, createEngine, connect } = setup();
+  const session = new VoiceSession({
+    access: { request },
+    createEngine: (events) => ({ ...createEngine(events), setVoiceActivation: undefined }),
+  });
+  expect(await session.join("lobby", "Alex", { micEnabled: true, voiceThresholdDb: -40 })).toBe(false);
+  expect(connect).not.toHaveBeenCalled();
+  expect(createEngine.mock.results[0].value.leave).toHaveBeenCalledOnce();
+  expect(session.getSnapshot()).toMatchObject({ phase: "disconnected", error: { kind: "activation" } });
+  expect(await session.join("lobby", "Alex", { micEnabled: false })).toBe(true);
+  expect(await session.setVoiceActivation(-40)).toBe(false);
+  expect(session.getSnapshot()).toMatchObject({ phase: "connected", error: { kind: "activation" } });
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+});
+
+it("mutes an armed mic before disabling activation even when the signal is below threshold", async () => {
+  const { session, createEngine } = setup();
+  await session.join("lobby", "Alex", { micEnabled: true, voiceThresholdDb: -38 });
+  const engine = createEngine.mock.results[0].value;
+  const events = createEngine.mock.calls[0][0];
+  events.onChange({ ...session.getSnapshot().call!, phase: "connected", voiceActive: false });
+  expect(session.getSnapshot().call?.voiceActive).toBe(false);
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(true);
+  expect(await session.setVoiceActivation(null)).toBe(true);
+  expect(engine.setMicEnabled).toHaveBeenCalledExactlyOnceWith(false);
+  expect(engine.setMicEnabled).toHaveBeenCalledBefore(engine.setVoiceActivation);
+  expect(engine.setVoiceActivation).toHaveBeenCalledExactlyOnceWith(null);
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+});
+
+it("keeps activation in place when the engine fails to confirm mute", async () => {
+  const { session, createEngine } = setup();
+  await session.join("lobby", "Alex", { micEnabled: true, voiceThresholdDb: -38 });
+  const engine = createEngine.mock.results[0].value;
+  engine.setMicEnabled.mockResolvedValueOnce(undefined);
+  expect(await session.setVoiceActivation(null)).toBe(false);
+  expect(engine.setVoiceActivation).not.toHaveBeenCalled();
+  expect(session.getSnapshot()).toMatchObject({ busy: false, error: { kind: "microphone" } });
+  expect(await session.setVoiceActivation(null)).toBe(true);
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+});
+
+it("releases push-to-talk before changing sensitivity and never starts capture", async () => {
+  const { session, engine } = await joinMuted();
+  await session.setTalking(true);
+  engine.setTalkHeld.mockClear();
+  expect(await session.setVoiceActivation(-45)).toBe(true);
+  expect(engine.setTalkHeld).toHaveBeenCalledExactlyOnceWith(false);
+  expect(engine.setTalkHeld).toHaveBeenCalledBefore(engine.setVoiceActivation);
+  expect(engine.setVoiceActivation).toHaveBeenCalledExactlyOnceWith(-45);
+  await session.setDeafened(true);
+  expect(await session.setVoiceActivation(-30)).toBe(true);
+  expect(session.getSnapshot().call?.deafened).toBe(true);
+  expect(engine.setMicEnabled).not.toHaveBeenCalled();
+  expect(isMicEnabled(session.getSnapshot().call)).toBe(false);
+});
+
+it("reports an activation failure and accepts a retry without unmuting", async () => {
+  const { session, engine } = await joinMuted();
+  const cause = new Error("Processor unavailable");
+  engine.setVoiceActivation.mockRejectedValueOnce(cause);
+  expect(await session.setVoiceActivation(-35)).toBe(false);
+  expect(session.getSnapshot().error?.kind).toBe("activation");
+  expect(session.getSnapshot().error?.cause).toBe(cause);
+  expect(await session.setVoiceActivation(-35)).toBe(true);
+  expect(session.getSnapshot()).toMatchObject({ phase: "connected", busy: false, error: null });
+  expect(engine.setMicEnabled).not.toHaveBeenCalled();
+});
+
+it("blocks overlapping controls and discards a late activation result after leaving", async () => {
+  const { session, engine } = await joinMuted();
+  engine.publish("reconnecting");
+  expect(await session.setVoiceActivation(-42)).toBe(false);
+  engine.publish("connected");
+  const applied = pending<void>();
+  engine.setVoiceActivation.mockReturnValueOnce(applied.promise);
+  const setting = session.setVoiceActivation(-30);
+  expect(session.getSnapshot().busy).toBe(true);
+  expect(await session.setVoiceActivation(null)).toBe(false);
+  await session.setMicEnabled(true);
+  expect(engine.setMicEnabled).not.toHaveBeenCalled();
+  expect(engine.setVoiceActivation).toHaveBeenCalledExactlyOnceWith(-30);
+  await session.leave();
+  applied.resolve();
+  expect(await setting).toBe(false);
+  expect(session.getSnapshot()).toMatchObject({ phase: "disconnected", busy: false, error: null });
+});
+
+it("keeps a processor error reported while another control finishes successfully", async () => {
+  const { session, createEngine } = setup();
+  await session.join("lobby", "Alex", { micEnabled: false, voiceThresholdDb: -38 });
+  const playback = pending<void>();
+  createEngine.mock.results[0].value.retryPlayback.mockReturnValueOnce(playback.promise);
+  const retry = session.retryPlayback();
+  const failure = new VoiceError("activation");
+  createEngine.mock.calls[0][0].onError?.(failure);
+  expect(session.getSnapshot().busy).toBe(true);
+  playback.resolve();
+  await retry;
+  expect(session.getSnapshot().busy).toBe(false);
+  expect(session.getSnapshot().error).toBe(failure);
+  session.clearError();
+  expect(session.getSnapshot().error).toBeNull();
+});
+
+it("shows asynchronous voice errors only for the current engine", async () => {
+  const { session, createEngine } = setup();
+  await session.join("old", "Alex", { micEnabled: false, voiceThresholdDb: -38 });
+  const events = createEngine.mock.calls[0][0];
+  const error = new VoiceError("activation");
+  events.onError?.(error);
+  expect(session.getSnapshot().error).toBe(error);
+  expect(session.getSnapshot().phase).toBe("connected");
+  await session.leave();
+  await session.join("new", "Alex");
+  events.onError?.(error);
+  expect(session.getSnapshot()).toMatchObject({ call: { room: "new" }, error: null });
 });
 
 it("releases push-to-talk on reconnect and requires a fresh press after recovery", async () => {

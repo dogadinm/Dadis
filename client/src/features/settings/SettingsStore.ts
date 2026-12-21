@@ -1,15 +1,18 @@
+import { DEFAULT_THRESHOLD_DB } from "../../shared/activation";
 import type { AudioRoute } from "../../voice";
 import type { TalkKey } from "./AudioDevices";
 
 export interface AudioSettings extends AudioRoute {
-  readonly pushToTalk: boolean;
+  readonly mode: "open" | "voice" | "ptt";
+  readonly thresholdDb: number;
   readonly talkKey: TalkKey;
 }
 
 export const defaultAudio: AudioSettings = {
   inputId: "",
   outputId: "",
-  pushToTalk: false,
+  mode: "open",
+  thresholdDb: DEFAULT_THRESHOLD_DB,
   talkKey: "F8",
 };
 

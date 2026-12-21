@@ -34,6 +34,7 @@ export function CallPanel({
 }: CallPanelProps) {
   const micOn = isMicEnabled(call);
   const disabled = busy || reconnecting;
+  const activation = call.voiceActive !== undefined && micOn && !reconnecting;
   return (
     <div id="call-panel">
       <RoomScene
@@ -78,15 +79,21 @@ export function CallPanel({
         <div className="info-card">
           <Avatar name={call.name} />
           <div className="card-copy">
-            <span>
-              {call.deafened
-                ? "Звук выключен"
-                : micOn
-                  ? "Микрофон включён"
-                  : talk
-                    ? "Нажми и говори"
-                    : "Микрофон выключен"}
-            </span>
+            {activation ? (
+              <span id="voice-activity" data-active={call.voiceActive}>
+                {call.voiceActive ? "Передаём голос" : "Ждём голос"}
+              </span>
+            ) : (
+              <span>
+                {call.deafened
+                  ? "Звук выключен"
+                  : micOn
+                    ? "Микрофон включён"
+                    : talk
+                      ? "Нажми и говори"
+                      : "Микрофон выключен"}
+              </span>
+            )}
             <strong title={call.name}>{call.name}</strong>
           </div>
         </div>
