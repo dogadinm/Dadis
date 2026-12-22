@@ -22,7 +22,7 @@ class Socket {
     socket = this;
   }
   onmessage?: (event: { data: string }) => void;
-  onclose?: () => void;
+  onclose?: (event?: { code: number; reason: string }) => void;
   commands: Command[] = [];
   close = vi.fn();
   send = vi.fn((data: string) => {
@@ -113,6 +113,38 @@ async function join(...members: Member[]) {
 }
 
 describe("DadisTransport", () => {
+  it("reports connections and the first cause of a failure without credentials", async () => {
+    const monitor = { joined: vi.fn(), peer: vi.fn(), failed: vi.fn() };
+    const connectMonitored = async () => {
+      transport = new DadisTransport(events, { iceServers: [] }, monitor);
+      await join();
+    };
+    await connectMonitored();
+    expect(monitor.joined).toHaveBeenCalledWith(me.id);
+    await Promise.all([
+      transport.replace(audioTrack()),
+      tick().then(() => socket.emit({ type: "published", sdp: "answer" })),
+    ]);
+    expect(monitor.peer).toHaveBeenCalledWith(peers[0]);
+    socket.onclose?.({ code: 1008, reason: "rate_limited" });
+    peers[0].change("failed");
+    expect(monitor.failed.mock.calls).toEqual([["socket closed 1008 rate_limited"]]);
+
+    monitor.failed.mockClear();
+    await connectMonitored();
+    const publishing = expect(transport.replace(audioTrack())).rejects.toMatchObject({
+      kind: "connection",
+    });
+    await vi.advanceTimersByTimeAsync(20_000);
+    await publishing;
+    expect(monitor.failed.mock.calls).toEqual([["connection timeout during publish"]]);
+
+    monitor.failed.mockClear();
+    await connectMonitored();
+    transport.close();
+    expect(monitor.failed).not.toHaveBeenCalled();
+  });
+
   it("joins without capturing or publishing audio and keeps invitations out of the URL", async () => {
     const connected = vi.fn();
     const opening = transport.connect(url, token).then(connected);

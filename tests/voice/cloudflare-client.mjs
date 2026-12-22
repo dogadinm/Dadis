@@ -235,6 +235,41 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     );
   }
 
+  // Read real WebRTC statistics after one simulated connection loss.
+  async function checkDiagnostics(page) {
+    await page.click(".server-toggle");
+    await page.click("#diagnostics-tab");
+    await page.waitForFunction(() => {
+      const values = Object.fromEntries(
+        [...document.querySelectorAll(".diagnostics-panel dl div")].map(
+          (row) => [row.firstChild.textContent, row.lastChild.textContent],
+        ),
+      );
+      return (
+        parseFloat(values["Отправлено"]) > 0 &&
+        parseFloat(values["Получено"]) > 0 &&
+        /^\d+ мс$/.test(values["Задержка до сервера"]) &&
+        /^\d+\.\d%$/.test(values["Потери пакетов"]) &&
+        values["Маршрут"] !== "—" &&
+        values["Переподключения"] === "1"
+      );
+    });
+    const text = await page.textContent(".diagnostics-panel");
+    assert.match(text, /failed: socket closed 1006/);
+    assert.equal(text.includes(lobbyCode) || text.includes(room), false);
+    if (process.env.DADIS_TEST_SCREENSHOTS) {
+      await page.screenshot({
+        path: process.env.DADIS_TEST_SCREENSHOTS + "/diagnostics.png",
+      });
+      await page.setViewportSize({ width: 410, height: 520 });
+      await page.screenshot({
+        path: process.env.DADIS_TEST_SCREENSHOTS + "/diagnostics-small.png",
+      });
+      await page.setViewportSize({ width: 850, height: 620 });
+    }
+    await page.click("dialog[open] .close");
+  }
+
   async function run(desktop) {
     const a = await client("Alice");
     const b = await client("Bob", desktop);
@@ -301,6 +336,7 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     assert.equal(await b.evaluate(() => window.captures), 1);
     await b.click("#mic-btn");
     await sound(a);
+    await checkDiagnostics(b);
     await b.click(".server-toggle");
     await b.click("#audio-tab");
     await b.click("#mode-ptt");

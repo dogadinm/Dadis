@@ -14,11 +14,15 @@ import { DadisVoiceAccess } from "./adapters/DadisVoiceAccess";
 import { voiceBackendSelector } from "./adapters/voiceBackend";
 import { RtcVoiceEngine } from "./features/voice/engine/RtcVoiceEngine";
 import { DadisTransport } from "./features/voice/engine/dadis/DadisTransport";
+import { Diagnostics } from "./features/diagnostics/Diagnostics";
 import { VoiceSession } from "./voice";
+import { version } from "../package.json";
 import "./styles.css";
 import "./features/settings/audio.css";
 import "./features/lobby/lobby.css";
+import "./features/diagnostics/diagnostics.css";
 
+const diagnostics = new Diagnostics({ version, system: navigator.userAgent });
 const devices = new BrowserAudioDevices();
 const shortcut =
   isTauri() && navigator.userAgent.includes("Windows") ? new DesktopTalkKey() : new BrowserTalkKey();
@@ -36,7 +40,8 @@ const selectBackend = voiceBackendSelector(
       requiresInvitation: true,
       createLobby: (server) => new DadisLobby(server, server === defaultServer ? code : undefined),
       createAccess: (server) => new DadisVoiceAccess(server),
-      createEngine: (events) => new RtcVoiceEngine(events, (callbacks) => new DadisTransport(callbacks)),
+      createEngine: (events) =>
+        new RtcVoiceEngine(events, (callbacks) => new DadisTransport(callbacks, undefined, diagnostics)),
     },
     livekit: {
       requiresInvitation: false,
@@ -48,17 +53,22 @@ const selectBackend = voiceBackendSelector(
 );
 
 function createLobby(server: string) {
-  return selectBackend(server).createLobby?.(server);
+  const lobby = selectBackend(server).createLobby?.(server);
+  if (lobby) diagnostics.watchLobby(lobby);
+  return lobby;
 }
 
 function createSession(server: string) {
   const { createAccess, createEngine } = selectBackend(server);
-  return new VoiceSession({ access: createAccess(server), createEngine });
+  const session = new VoiceSession({ access: createAccess(server), createEngine });
+  diagnostics.watchSession(session);
+  return session;
 }
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App
+      diagnostics={diagnostics}
       devices={devices}
       shortcut={shortcut}
       defaultServer={defaultServer}

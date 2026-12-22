@@ -1,6 +1,7 @@
 import { VOICE_PROTOCOL } from "../../../../shared/protocol.generated";
 import { isLocalHost } from "../../../../shared/serverUrl";
 import { VoiceError, type VoiceErrorKind } from "../../../../voice";
+import type { ConnectionMonitor } from "../../../diagnostics/Diagnostics";
 import type { RtcTransport, RtcTransportEvents } from "../RtcTransport";
 import { parseEvent, type Command, type Member, type Reply } from "./protocol";
 
@@ -22,6 +23,7 @@ export class DadisTransport implements RtcTransport {
   private tx?: RTCPeerConnection;
   private rx?: RTCPeerConnection;
   private sender?: RTCRtpSender;
+  private stage = "join";
   private muted = true;
   private reportedMuted = true;
   // Include queued subscribers so a repeated roster cannot enqueue a second offer.
@@ -33,6 +35,7 @@ export class DadisTransport implements RtcTransport {
   constructor(
     private readonly events: RtcTransportEvents,
     private rtc?: RTCConfiguration,
+    private readonly monitor?: ConnectionMonitor,
   ) {}
 
   connect(url: string, token: string) {
@@ -50,7 +53,9 @@ export class DadisTransport implements RtcTransport {
       const socket = new WebSocket(url, [VOICE_PROTOCOL, token]);
       this.socket = socket;
       let alive = true;
-      socket.onclose = socket.onerror = () => this.fail();
+      // A browser always follows a socket error with a close event, which has the reason.
+      socket.onclose = (event) =>
+        this.fail(undefined, `socket closed ${event?.code ?? ""} ${event?.reason ?? ""}`.trim());
       socket.onmessage = ({ data }) => {
         if (this.closed) return;
         alive = true;
@@ -58,7 +63,7 @@ export class DadisTransport implements RtcTransport {
         try {
           this.receive(data);
         } catch {
-          this.fail(new VoiceError("invalidResponse"));
+          this.fail(new VoiceError("invalidResponse"), "unexpected server message");
         }
       };
       await this.step(
@@ -70,13 +75,13 @@ export class DadisTransport implements RtcTransport {
       if (this.closed) throw new VoiceError("disconnected");
       this.joined = true;
       this.heartbeat = setInterval(() => {
-        if (!alive) return this.fail();
+        if (!alive) return this.fail(undefined, "heartbeat timeout");
         if (this.reply) return;
         alive = false;
         try {
           socket.send("ping");
         } catch {
-          this.fail();
+          this.fail(undefined, "heartbeat not sent");
         }
       }, 25_000);
     } catch (error) {
@@ -88,8 +93,10 @@ export class DadisTransport implements RtcTransport {
   replace(track: MediaStreamTrack | null): Promise<void> {
     return this.enqueue(async () => {
       const sender = this.sender;
-      if (sender) await this.step(() => sender.replaceTrack(track));
-      else if (track) await this.publish(track);
+      if (sender) {
+        this.stage = "replace";
+        await this.step(() => sender.replaceTrack(track));
+      } else if (track) await this.publish(track);
     });
   }
 
@@ -112,7 +119,7 @@ export class DadisTransport implements RtcTransport {
     clearInterval(this.heartbeat);
     for (const timeout of this.peerTimeouts.values()) clearTimeout(timeout);
     if (this.socket) {
-      this.socket.onclose = this.socket.onerror = this.socket.onmessage = null;
+      this.socket.onclose = this.socket.onmessage = null;
       this.socket.close();
     }
     for (const track of this.tracks.values()) track.stop();
@@ -123,8 +130,9 @@ export class DadisTransport implements RtcTransport {
     this.rx?.close();
   }
 
-  private fail(error = new VoiceError("connection")) {
+  private fail(error = new VoiceError("connection"), reason: string) {
     if (this.closed) return;
+    this.monitor?.failed(reason);
     this.shutdown(error);
     if (this.joined) this.events.disconnected();
   }
@@ -136,11 +144,14 @@ export class DadisTransport implements RtcTransport {
       try {
         await task();
       } catch (error) {
-        throw error instanceof VoiceError ? error : new VoiceError("connection");
+        throw error instanceof VoiceError ? error : new VoiceError("connection", error);
       }
     });
     // This also handles rejection for background subscriptions and mute updates.
-    this.queue = operation.catch(() => this.fail());
+    this.queue = operation.catch((error: VoiceError) => {
+      const cause = error.cause instanceof Error ? error.cause.name : error.kind;
+      this.fail(undefined, `${cause} during ${this.stage}`);
+    });
     return operation;
   }
 
@@ -150,7 +161,10 @@ export class DadisTransport implements RtcTransport {
     timeoutKind: VoiceErrorKind = "connection",
   ): Promise<T> {
     if (this.closed) throw new VoiceError("disconnected");
-    const timeout = setTimeout(() => this.fail(new VoiceError(timeoutKind)), timeoutMs);
+    const timeout = setTimeout(
+      () => this.fail(new VoiceError(timeoutKind), `${timeoutKind} timeout during ${this.stage}`),
+      timeoutMs,
+    );
     try {
       const value = await Promise.race([
         new Promise<never>((_, reject) => {
@@ -168,8 +182,12 @@ export class DadisTransport implements RtcTransport {
 
   private receive(data: unknown) {
     const event = parseEvent(data);
+    // A participant leaving before the subscription is normal.
+    if (event.type === "error" && event.code !== "unavailable")
+      this.monitor?.failed("server replied " + event.code);
     if (event.type === "welcome" && !this.localId) {
       this.localId = event.id;
+      this.monitor?.joined(event.id);
     } else if (event.type === "members" && this.localId) {
       const id = this.localId;
       if (!event.members.some((member) => member.id === id)) throw new VoiceError("invalidResponse");
@@ -222,6 +240,7 @@ export class DadisTransport implements RtcTransport {
   }
 
   private async publish(track: MediaStreamTrack) {
+    this.stage = "publish";
     const tx = this.createPeer();
     this.tx = tx;
     const transceiver = tx.addTransceiver(track, { direction: "sendonly" });
@@ -244,6 +263,7 @@ export class DadisTransport implements RtcTransport {
   }
 
   private async subscribe(id: string) {
+    this.stage = "subscribe";
     const offer = await this.request({ type: "subscribe", id });
     if (offer.type === "error" && offer.code === "unavailable") return;
     if (offer.type !== "offer" || offer.id !== id) throw new VoiceError("invalidResponse");
@@ -278,14 +298,16 @@ export class DadisTransport implements RtcTransport {
   private createPeer() {
     if (this.closed) throw new VoiceError("disconnected");
     const peer = new RTCPeerConnection(this.rtc ?? defaultRtc);
+    this.monitor?.peer(peer);
     peer.onconnectionstatechange = () => {
       if (this.closed) return;
       clearTimeout(this.peerTimeouts.get(peer));
-      if (peer.connectionState === "failed" || peer.connectionState === "closed") this.fail();
+      if (peer.connectionState === "failed" || peer.connectionState === "closed")
+        this.fail(undefined, "media connection " + peer.connectionState);
       else if (peer.connectionState === "disconnected") {
         this.peerTimeouts.set(
           peer,
-          setTimeout(() => this.fail(), timeoutMs),
+          setTimeout(() => this.fail(undefined, "media connection lost"), timeoutMs),
         );
       }
     };

@@ -1,6 +1,8 @@
 import { useRef, useState, type FormEvent } from "react";
-import { AudioLines, SlidersHorizontal, Settings, X } from "lucide-react";
+import { Activity, AudioLines, SlidersHorizontal, Settings, X } from "lucide-react";
 import { normalizeServerUrl, ServerUrlError, type ServerUrlErrorKind } from "../../shared/serverUrl";
+import type { Diagnostics } from "../diagnostics/Diagnostics";
+import { DiagnosticsPanel } from "../diagnostics/DiagnosticsPanel";
 import type { AudioDevices } from "./AudioDevices";
 import { AudioPanel } from "./AudioPanel";
 import { defaultAudio, type AudioSettings, type Accent } from "./SettingsStore";
@@ -15,6 +17,7 @@ interface ServerSettingsProps {
   locked: boolean;
   audio: AudioSettings;
   devices: AudioDevices;
+  diagnostics?: Diagnostics;
   globalKey: boolean;
   micOn: boolean;
   disabled: boolean;
@@ -39,6 +42,7 @@ export function ServerSettings({
   locked,
   audio,
   devices,
+  diagnostics,
   globalKey,
   micOn,
   disabled,
@@ -51,7 +55,8 @@ export function ServerSettings({
   const [error, setError] = useState("");
 
   const [draft, setDraft] = useState(audio);
-  const [sound, setSound] = useState(false);
+  const [tab, setTab] = useState<"general" | "audio" | "diagnostics">("general");
+  const sound = tab === "audio";
   const [saving, setSaving] = useState(false);
   const [previewId, setPreviewId] = useState(0);
 
@@ -68,7 +73,7 @@ export function ServerSettings({
         nextName !== undefined &&
         (!nextName || Array.from(nextName).length > 32 || /\p{Cc}/u.test(nextName))
       ) {
-        setSound(false);
+        setTab("general");
         setError("Введите никнейм длиной от 1 до 32 символов.");
         return;
       }
@@ -78,7 +83,7 @@ export function ServerSettings({
         setError("Не удалось применить настройки звука. Проверьте устройства и подключение к комнате.");
       }
     } catch (reason) {
-      if (reason instanceof ServerUrlError) setSound(false);
+      if (reason instanceof ServerUrlError) setTab("general");
       setError(
         reason instanceof ServerUrlError
           ? addressErrors[reason.kind]
@@ -98,7 +103,7 @@ export function ServerSettings({
         title="Настройки"
         aria-label="Настройки"
         onClick={() => {
-          setSound(false);
+          setTab("general");
           setDraft(audio);
           setAddress(server);
           setUser(nickname ?? "");
@@ -114,7 +119,7 @@ export function ServerSettings({
         className="settings-dialog"
         ref={modal}
         aria-labelledby="server-title"
-        onClose={() => setSound(false)}
+        onClose={() => setTab("general")}
         onCancel={(event) => {
           if (saving) event.preventDefault();
         }}
@@ -132,16 +137,29 @@ export function ServerSettings({
             </button>
           </div>
           <div className="settings-tabs" role="group" aria-label="Раздел настроек">
-            <button type="button" aria-pressed={!sound} onClick={() => setSound(false)}>
+            <button type="button" aria-pressed={tab === "general"} onClick={() => setTab("general")}>
               <SlidersHorizontal size={16} />
               Основные
             </button>
-            <button type="button" id="audio-tab" aria-pressed={sound} onClick={() => setSound(true)}>
+            <button type="button" id="audio-tab" aria-pressed={sound} onClick={() => setTab("audio")}>
               <AudioLines size={17} />
               Звук
             </button>
+            {diagnostics && (
+              <button
+                type="button"
+                id="diagnostics-tab"
+                aria-pressed={tab === "diagnostics"}
+                onClick={() => setTab("diagnostics")}
+              >
+                <Activity size={16} />
+                Диагностика
+              </button>
+            )}
           </div>
-          {sound ? (
+          {tab === "diagnostics" && diagnostics ? (
+            <DiagnosticsPanel diagnostics={diagnostics} />
+          ) : sound ? (
             <AudioPanel
               key={previewId}
               devices={devices}
@@ -219,22 +237,24 @@ export function ServerSettings({
             </p>
           )}
           <div className="dialog-footer">
-            <button
-              type="button"
-              className="reset"
-              onClick={() => {
-                if (sound) {
-                  setDraft(defaultAudio);
-                  setPreviewId((id) => id + 1);
-                } else {
-                  if (!locked) setAddress(defaultServer);
-                  setColor("lilac");
-                }
-                setError("");
-              }}
-            >
-              По умолчанию
-            </button>
+            {tab !== "diagnostics" && (
+              <button
+                type="button"
+                className="reset"
+                onClick={() => {
+                  if (sound) {
+                    setDraft(defaultAudio);
+                    setPreviewId((id) => id + 1);
+                  } else {
+                    if (!locked) setAddress(defaultServer);
+                    setColor("lilac");
+                  }
+                  setError("");
+                }}
+              >
+                По умолчанию
+              </button>
+            )}
             <button type="submit" className="primary" disabled={saving || disabled}>
               {saving ? "Сохраняем…" : "Сохранить"}
             </button>

@@ -6,11 +6,16 @@ use uuid::Uuid;
 use worker::{Context, Date, Env, Method, Request, Response, Result, Url, event};
 
 use crate::{
+    diagnostics,
     lobby::{group_stub, lobby_stub},
     media_server,
 };
 
 fn reply(status: u16, message: &str) -> Result<Response> {
+    // Skip malformed requests from scanners. They say nothing about real participants.
+    if matches!(status, 403 | 429 | 503) {
+        diagnostics::refused(status, message);
+    }
     let mut res = Response::from_json(&json!({"status":message,"protocol":PROTOCOL}))?;
     res.headers_mut().set("Cache-Control", "no-store")?;
     Ok(res.with_status(status))

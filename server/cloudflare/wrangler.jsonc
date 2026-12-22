@@ -6,6 +6,12 @@
   "compatibility_date": "2026-06-01",
   "workers_dev": true,
   "preview_urls": false,
+  // Invocation logs would store request headers with the lobby code and participant names.
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
   "ratelimits": [
     { "name": "JOIN_LIMIT", "namespace_id": "50125", "simple": { "limit": 30, "period": 60 } }
   ],

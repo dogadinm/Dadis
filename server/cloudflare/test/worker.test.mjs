@@ -15,10 +15,12 @@ function server(
   { fail = false, configured = true, limit = 30, delaySubscription } = {},
 ) {
   const calls = [];
+  const logs = [];
   let session = 0;
   const mf = new Miniflare(
     convertV4MiniflareOptions({
       cf: false,
+      handleStructuredLogs: ({ message }) => logs.push(message),
       ...workerBundle,
       ratelimits: {
         JOIN_LIMIT: { namespace_id: "50125", simple: { limit, period: 60 } },
@@ -75,7 +77,7 @@ function server(
       },
     });
   }
-  return { mf, connect, calls };
+  return { mf, connect, calls, logs };
 }
 
 async function client(response) {
@@ -290,4 +292,26 @@ test("publisher departure while subscribing invalidates the late SFU offer", asy
   }
   // An offer for a departed member would leave the receiver mid-negotiation.
   assert.equal((await listener.next("error")).code, "media_error");
+});
+
+test("diagnostics report the cause of a failure without private data", async (t) => {
+  const { connect, logs } = server(t, { fail: true });
+  assert.equal((await connect("friends", "invalid")).status, 403);
+  const a = await client(await connect());
+  a.send({ type: "publish", mid: "0", sdp: audio });
+  assert.equal((await a.next("error")).code, "media_error");
+  for (let i = 0; i < 100 && !logs.some((log) => log.includes("left")); i++)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  const text = logs.join("\n");
+  for (const expected of [
+    "invalid_invite",
+    "joined",
+    "sfu_failed",
+    "internal_reason",
+    a.id,
+    "media_error",
+  ])
+    assert.ok(text.includes(expected), `Missing ${expected} in:\n${text}`);
+  assert.doesNotMatch(text, /private-|m=audio|Player|friends|aaaaaaaa/);
+  assert.equal(text.includes(pass), false);
 });

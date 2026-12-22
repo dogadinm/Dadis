@@ -39,14 +39,13 @@ struct Track {
 impl Reply {
     // Successful HTTP status codes can still contain per-track failures.
     fn checked(self) -> Result<Self> {
-        if self.error_code.is_some()
-            || self
-                .tracks
-                .iter()
-                .flatten()
-                .any(|track| track.error_code.is_some())
-        {
-            return Err("SFU rejected operation".into());
+        let mut tracks = self.tracks.iter().flatten();
+        let code = self
+            .error_code
+            .as_deref()
+            .or_else(|| tracks.find_map(|track| track.error_code.as_deref()));
+        if let Some(code) = code {
+            return Err(format!("SFU rejected operation: {}", safe_code(code)).into());
         }
         Ok(self)
     }
@@ -66,6 +65,15 @@ impl Reply {
 
 fn binding(env: &Env, key: &str) -> Result<String> {
     Ok(env.secret(key).or_else(|_| env.var(key))?.to_string())
+}
+
+// Only a plain identifier is safe to put in an error that will be logged.
+fn safe_code(code: &str) -> &str {
+    if valid_id(code) && code.len() <= 64 {
+        code
+    } else {
+        "unknown"
+    }
 }
 
 fn valid_id(id: &str) -> bool {
@@ -107,9 +115,13 @@ impl RealtimeSfu {
         let mut response = Fetch::Request(request)
             .send_with_signal(&signal)
             .await
-            .map_err(|_| "SFU request failed")?;
-        if !(200..300).contains(&response.status_code()) {
-            return Err("SFU HTTP error".into());
+            .map_err(|_| "SFU unreachable or timed out")?;
+        let status = response.status_code();
+        if !(200..300).contains(&status) {
+            let reply = response.json::<Reply>().await.ok();
+            let code = reply.and_then(|reply| reply.error_code);
+            let code = safe_code(code.as_deref().unwrap_or("unknown"));
+            return Err(format!("SFU HTTP {status}: {code}").into());
         }
         response
             .json::<Reply>()

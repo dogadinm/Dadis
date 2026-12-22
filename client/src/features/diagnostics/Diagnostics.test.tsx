@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { VoiceError, VoiceSession, type VoiceEvents } from "../../voice";
+import { Diagnostics } from "./Diagnostics";
+import { DiagnosticsPanel } from "./DiagnosticsPanel";
+import { createReport } from "./report";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const create = () => new Diagnostics({ version: "1.2.3", system: "Test OS" });
+const texts = (diagnostics: Diagnostics) => diagnostics.getSnapshot().events.map(({ text }) => text);
+
+function fakePeer(sent: number, received: number) {
+  const entries = {
+    transport: {
+      type: "transport",
+      bytesSent: sent,
+      bytesReceived: received,
+      selectedCandidatePairId: "pair",
+    },
+    pair: { type: "candidate-pair", currentRoundTripTime: 0.0304, localCandidateId: "local" },
+    local: { type: "local-candidate", candidateType: "srflx", address: "192.0.2.7" },
+    audio: { type: "inbound-rtp", kind: "audio", packetsReceived: 98, packetsLost: 2 },
+  };
+  const peer = { connectionState: "connected", getStats: async () => new Map(Object.entries(entries)) };
+  return { entries, peer, asPeer: peer as unknown as RTCPeerConnection };
+}
+
+it("adds traffic across a reconnect, then stops polling", async () => {
+  const diagnostics = create();
+  const first = fakePeer(1_000_000, 4_000_000);
+  diagnostics.peer(first.asPeer);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(diagnostics.getSnapshot().traffic).toEqual({
+    sentBytes: 1_000_000,
+    receivedBytes: 4_000_000,
+    rttMs: 30,
+    lossPercent: 2,
+    route: "srflx",
+  });
+
+  first.peer.connectionState = "closed";
+  const second = fakePeer(500_000, 500_000);
+  diagnostics.peer(second.asPeer);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(diagnostics.getSnapshot().traffic).toMatchObject({
+    sentBytes: 1_500_000,
+    receivedBytes: 4_500_000,
+  });
+
+  second.peer.connectionState = "closed";
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(diagnostics.getSnapshot().traffic).toMatchObject({ sentBytes: 1_500_000, rttMs: null });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("records call phases and errors without private details", async () => {
+  let events!: VoiceEvents;
+  const engine = { join: vi.fn(), leave: vi.fn() };
+  const session = new VoiceSession({
+    access: {
+      request: async (room, name) => ({ room, name, url: "wss://private.test", token: "secret" }),
+    },
+    createEngine: (callbacks) => {
+      events = callbacks;
+      return engine as never;
+    },
+  });
+  const diagnostics = create();
+  diagnostics.watchSession(session);
+  const audio = { members: [], deafened: false, playbackBlocked: false };
+  engine.join.mockImplementation(async () => events.onChange({ phase: "connected", ...audio }));
+  await session.join("Private room", "Alex");
+  // Repeated snapshots, such as speaking indicators, are not events.
+  events.onChange({ phase: "connected", ...audio });
+  events.onChange({ phase: "reconnecting", ...audio });
+  // DOMException is an Error in browsers, but not in jsdom.
+  const cause = Object.assign(new Error("wss://private.test"), { name: "NotFoundError" });
+  events.onError?.(new VoiceError("microphone", cause));
+  events.onDisconnected();
+
+  expect(texts(diagnostics)).toEqual([
+    "connecting",
+    "connected",
+    "reconnecting",
+    "error: microphone (NotFoundError)",
+    "disconnected",
+    "error: disconnected",
+  ]);
+  expect(diagnostics.getSnapshot().reconnects).toBe(1);
+  const peer = fakePeer(1, 1);
+  diagnostics.peer(peer.asPeer);
+  await diagnostics.refresh();
+  const report = createReport(diagnostics);
+  expect(report).toContain("Dadis 1.2.3");
+  expect(report).toContain("Маршрут: srflx");
+  expect(report).not.toMatch(/private|secret|Alex|192\.0\.2/i);
+});
+
+it("keeps only the latest events", () => {
+  const diagnostics = create();
+  for (let i = 0; i < 105; i++) diagnostics.failed(String(i));
+  expect(texts(diagnostics)).toHaveLength(100);
+  expect(texts(diagnostics).at(-1)).toBe("failed: 104");
+});
+
+it("shows the newest event first and copies the report", async () => {
+  vi.useRealTimers();
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const diagnostics = create();
+  diagnostics.joined("id-1");
+  diagnostics.failed("socket closed 1006");
+  render(<DiagnosticsPanel diagnostics={diagnostics} />);
+  const items = screen.getAllByRole("listitem").map((item) => item.textContent);
+  expect(items[0]).toContain("Связь: failed: socket closed 1006");
+  fireEvent.click(screen.getByRole("button", { name: "Скопировать отчёт" }));
+  await screen.findByText(/Отчёт скопирован/);
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("joined as id-1"));
+});

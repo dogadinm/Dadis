@@ -1,4 +1,5 @@
 //! The shared lobby persists the group directory; no media is negotiated here.
+use crate::diagnostics;
 use dadis_core::lobby::Groups;
 use dadis_protocol::lobby::{Command, ErrorCode, Event, PROTOCOL, parse};
 use serde::{Deserialize, Serialize};
@@ -92,7 +93,8 @@ impl DurableObject for Lobby {
         let Some(command) = parse(&text) else {
             return reject(&ws, ErrorCode::InvalidMessage);
         };
-        if self.handle(&ws, command).await.is_err() {
+        if let Err(error) = self.handle(&ws, command).await {
+            diagnostics::failed("lobby", None, &error);
             return reject(&ws, ErrorCode::Server);
         }
         Ok(())

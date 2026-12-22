@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { Diagnostics } from "../features/diagnostics/Diagnostics";
 import type { Lobby } from "../features/lobby/Lobby";
 import { LobbyView } from "../features/lobby/LobbyView";
 import { CallPanel } from "../features/rooms/CallPanel";
@@ -14,6 +15,7 @@ const noLobby = () => undefined;
 const noSubscription = () => noLobby;
 
 interface AppProps {
+  diagnostics?: Diagnostics;
   createLobby?: (server: string) => Lobby | undefined;
   fixedServer?: boolean;
   devices: AudioDevices;
@@ -31,6 +33,7 @@ export default function App({
   settingsStore,
   createSession,
   requiresInvitation,
+  diagnostics,
   devices,
   shortcut,
 }: AppProps) {
@@ -186,6 +189,7 @@ export default function App({
           accent={accent}
           audio={audio}
           devices={devices}
+          diagnostics={diagnostics}
           globalKey={shortcut.global}
           micOn={micOn}
           disabled={busy || (phase !== "disconnected" && phase !== "connected")}

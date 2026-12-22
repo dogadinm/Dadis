@@ -12,7 +12,7 @@ use worker::{
     WebSocketIncomingMessage, WebSocketPair, WebSocketRequestResponsePair, durable_object,
 };
 
-use crate::{lobby::lobby_stub, media_server};
+use crate::{diagnostics, lobby::lobby_stub, media_server};
 
 fn reject(ws: &WebSocket, code: &str) -> Result<()> {
     ws.send(&Event::Error {
@@ -77,6 +77,7 @@ impl DurableObject for VoiceRoom {
             id: member.participant().id.clone(),
         })?;
         self.broadcast()?;
+        diagnostics::joined(&member.participant().id, self.members()?.len());
         let mut response = Response::from_websocket(client)?;
         response
             .headers_mut()
@@ -94,7 +95,7 @@ impl DurableObject for VoiceRoom {
         };
         if !member.allow_message(Date::now().as_millis()) {
             ws.close(Some(1008), Some("rate_limited"))?;
-            return self.remove(&ws).await;
+            return self.remove(&ws, "rate_limited").await;
         }
         ws.serialize_attachment(&member)?;
         let id = member.participant().id.clone();
@@ -115,11 +116,12 @@ impl DurableObject for VoiceRoom {
         self.busy.borrow_mut().insert(id.clone());
         let result = self.handle(&ws, member, command).await;
         self.busy.borrow_mut().remove(&id);
-        if result.is_err() {
+        if let Err(error) = result {
+            diagnostics::failed("voice", Some(&id), &error);
             // The upstream mutation may have succeeded. Resume on fresh peer connections.
             let _ = reject(&ws, "media_error");
             let _ = ws.close(Some(1011), Some("media_error"));
-            return self.remove(&ws).await;
+            return self.remove(&ws, "media_error").await;
         }
         Ok(())
     }
@@ -127,15 +129,15 @@ impl DurableObject for VoiceRoom {
     async fn websocket_close(
         &self,
         ws: WebSocket,
-        _code: usize,
+        code: usize,
         _reason: String,
         _clean: bool,
     ) -> Result<()> {
-        self.remove(&ws).await
+        self.remove(&ws, &format!("closed_{code}")).await
     }
 
     async fn websocket_error(&self, ws: WebSocket, _error: Error) -> Result<()> {
-        self.remove(&ws).await
+        self.remove(&ws, "socket_error").await
     }
 }
 
@@ -151,11 +153,12 @@ impl VoiceRoom {
             }
             let _ = ws.close(Some(4004), Some("group_deleted"));
         }
+        diagnostics::group_closed(departed.len());
         let env = self.env.clone();
         self.state.wait_until(async move {
             for member in departed {
-                if Self::close_tracks(&env, member).await.is_err() {
-                    worker::console_warn!("Group cleanup incomplete");
+                if let Err(error) = Self::close_tracks(&env, member).await {
+                    diagnostics::failed("group_cleanup", None, &error);
                 }
             }
         });
@@ -255,21 +258,21 @@ impl VoiceRoom {
         }
     }
 
-    async fn remove(&self, ws: &WebSocket) -> Result<()> {
+    async fn remove(&self, ws: &WebSocket, reason: &str) -> Result<()> {
         let Some(member) = ws.deserialize_attachment::<Member>()? else {
             return Ok(());
         };
         ws.serialize_attachment(Option::<Member>::None)?;
         self.broadcast()?;
+        diagnostics::left(&member.participant().id, reason, self.members()?.len());
         Self::close_tracks(&self.env, member).await
     }
 
     async fn close_tracks(env: &Env, member: Member) -> Result<()> {
         let sfu = media_server(env)?;
         for tracks in member.into_tracks() {
-            if sfu.close(&tracks.session, &tracks.mids).await.is_err() {
-                worker::console_warn!("SFU cleanup incomplete");
-            }
+            // The wrapper reports a failure. Continue with the remaining tracks.
+            let _ = sfu.close(&tracks.session, &tracks.mids).await;
         }
         Ok(())
     }
