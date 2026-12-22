@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff } from "lucide-react";
-import type { TalkKey, TalkShortcut } from "../../settings/AudioDevices";
+import type { TalkKey, TalkShortcut } from "../TalkShortcut";
 
 export interface TalkBinding {
   keyCode: TalkKey;

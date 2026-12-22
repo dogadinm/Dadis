@@ -1,6 +1,7 @@
 import { useId, useRef } from "react";
-import { AudioLines, MicOff, Volume2, VolumeX, X } from "lucide-react";
+import { AudioLines, MicOff, Volume2, VolumeX } from "lucide-react";
 import { Avatar } from "../../../shared/Avatar";
+import { DialogHeading } from "../../../shared/DialogHeading";
 import type { ParticipantInfo } from "../../../voice";
 
 interface ParticipantProps {
@@ -47,18 +48,12 @@ export function Participant({ user, image, onVolumeChange }: ParticipantProps) {
             {portrait}
           </button>
           <dialog ref={dialog} aria-labelledby={title} className="volume-dialog">
-            <div className="dialog-heading">
-              <Avatar name={user.name} src={image} />
-              <h2 id={title}>{user.name}</h2>
-              <button
-                type="button"
-                className="close"
-                aria-label="Закрыть"
-                onClick={() => dialog.current?.close()}
-              >
-                <X size={20} />
-              </button>
-            </div>
+            <DialogHeading
+              id={title}
+              title={user.name}
+              image={<Avatar name={user.name} src={image} />}
+              onClose={() => dialog.current?.close()}
+            />
             <label className="volume">
               {volume ? <Volume2 size={18} /> : <VolumeX size={18} />}
               Громкость

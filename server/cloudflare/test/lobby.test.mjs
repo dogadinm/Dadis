@@ -1,30 +1,23 @@
 import assert from "node:assert/strict";
 import { on, once } from "node:events";
 import { test } from "node:test";
-import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
+import { Miniflare, Response } from "miniflare";
 import { invite } from "../tools/invite.mjs";
-import { workerBundle } from "./bundle.mjs";
+import { audioSdp, workerOptions } from "./local-worker.mjs";
 
 const lobbyKey = "local-lobby-key_123";
 const invitationKey = "a".repeat(64);
 const token = "l1." + lobbyKey;
-const audio = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\n";
 
 function server(t, key = lobbyKey, limit = 30) {
   const calls = [];
   const cleanup = Promise.withResolvers();
   function options(secret) {
-    return convertV4MiniflareOptions({
-      cf: false,
-      ...workerBundle,
-      ratelimits: {
-        JOIN_LIMIT: { namespace_id: "50125", simple: { limit, period: 60 } },
-      },
+    return workerOptions({
+      limit,
       bindings: {
         DADIS_INVITE_KEY: invitationKey,
         ...(secret && { DADIS_LOBBY_KEY: secret }),
-        REALTIME_SFU_APP_ID: "test",
-        REALTIME_SFU_APP_SECRET: "test",
       },
       async outboundService(request) {
         const path = request.url.split("/sessions/")[1];
@@ -33,7 +26,7 @@ function server(t, key = lobbyKey, limit = 30) {
         if (path === "test-sender/tracks/new")
           return Response.json({
             tracks: [{ mid: "0" }],
-            sessionDescription: { type: "answer", sdp: audio },
+            sessionDescription: { type: "answer", sdp: audioSdp },
           });
         if (path === "test-sender/tracks/close") cleanup.resolve();
         return Response.json({});
@@ -176,7 +169,7 @@ test(
     const groups = await a.groups();
     assert.deepEqual(await b.groups(), groups);
     for (const [command, code] of [
-      [{ type: "publish", mid: "0", sdp: audio }, "invalid_message"],
+      [{ type: "publish", mid: "0", sdp: audioSdp }, "invalid_message"],
       [{ type: "create", name: "  " }, "invalid_name"],
       [{ type: "create", name: "a\nb" }, "invalid_name"],
       [{ type: "create", name: "😀".repeat(33) }, "invalid_name"],
@@ -194,6 +187,26 @@ test(
     a.ws.close(1000);
     b.ws.close(1000);
     assert.deepEqual(calls, []);
+  },
+);
+
+test(
+  "a client that sends more than 60 messages in ten seconds is disconnected",
+  { timeout: 10000 },
+  async (t) => {
+    const { lobby, stop } = server(t);
+    const noisy = await enter(lobby());
+    const quiet = await enter(lobby());
+    for (let i = 0; i <= 60; i++) noisy.ws.send("{");
+    for (let i = 0; i < 60; i++)
+      assert.equal((await noisy.next("error")).code, "invalid_message");
+    assert.equal((await noisy.next("error")).code, "rate_limited");
+    quiet.send({ type: "create", name: "Игры" });
+    assert.equal((await quiet.groups()).length, 1);
+    quiet.ws.close(1000);
+    await stop();
+    const [closed] = await noisy.closed;
+    assert.equal(closed.code, 1008);
   },
 );
 
@@ -250,7 +263,7 @@ test(
     const listener = await join(voice(a.id));
     assert.equal(listener.members.length, 2);
     await source.next("members");
-    source.send({ type: "publish", mid: "0", sdp: audio });
+    source.send({ type: "publish", mid: "0", sdp: audioSdp });
     await source.next("published");
     source.send({ type: "ready" });
     await listener.next("members");

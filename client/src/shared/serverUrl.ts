@@ -29,3 +29,11 @@ export function normalizeServerUrl(value: string): string {
   }
   return url.origin;
 }
+
+// Secrets never belong in the query. They are sent as a WebSocket subprotocol instead.
+export function socketUrl(server: string, path: string, query: Record<string, string>): string {
+  const url = new URL(path, server);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  url.search = new URLSearchParams(query).toString();
+  return url.href;
+}

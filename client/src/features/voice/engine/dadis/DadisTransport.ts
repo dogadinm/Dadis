@@ -1,14 +1,17 @@
-import { VOICE_PROTOCOL } from "../../../../shared/protocol.generated";
+import {
+  VOICE_PROTOCOL,
+  type Participant,
+  type VoiceCommand,
+} from "../../../../shared/protocol.generated";
 import { isLocalHost } from "../../../../shared/serverUrl";
 import { VoiceError, type VoiceErrorKind } from "../../../../voice";
 import type { ConnectionMonitor } from "../../../diagnostics/Diagnostics";
-import type { RtcTransport, RtcTransportEvents } from "../RtcTransport";
-import { parseEvent, type Command, type Member, type Reply } from "./protocol";
+import type { RtcTransport, RtcTransportEvents } from "../rtc/RtcTransport";
+import { whenConnected, whenRouteFound } from "./peerEvents";
+import { parseEvent, type Reply } from "./voiceProtocol";
 
 const defaultRtc: RTCConfiguration = { iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] };
 const timeoutMs = 20_000;
-const iceGraceMs = 500;
-const mappedOrRelayCandidate = /^a=candidate:.* typ (?:srflx|relay)\b/m;
 
 export class DadisTransport implements RtcTransport {
   private socket?: WebSocket;
@@ -202,12 +205,12 @@ export class DadisTransport implements RtcTransport {
     } else throw new VoiceError("invalidResponse");
   }
 
-  private send(command: Command) {
+  private send(command: VoiceCommand) {
     if (this.closed || !this.socket) throw new VoiceError("disconnected");
     this.socket.send(JSON.stringify(command));
   }
 
-  private request(command: Command) {
+  private request(command: VoiceCommand) {
     return this.step(
       () =>
         new Promise<Reply>((resolve) => {
@@ -217,7 +220,7 @@ export class DadisTransport implements RtcTransport {
     );
   }
 
-  private updateSubscriptions(members: readonly Member[]) {
+  private updateSubscriptions(members: readonly Participant[]) {
     const ready = new Set(
       members.filter((member) => member.ready && member.id !== this.localId).map((member) => member.id),
     );
@@ -316,44 +319,19 @@ export class DadisTransport implements RtcTransport {
 
   private async connected(peer: RTCPeerConnection) {
     if (peer.connectionState === "connected") return;
-    const listeners = new AbortController();
-    const listen = () =>
-      new Promise<void>((resolve) => {
-        const check = () => {
-          if (peer.connectionState === "connected") resolve();
-        };
-        peer.addEventListener("connectionstatechange", check, { signal: listeners.signal });
-      });
-    try {
-      await this.step(listen);
-    } finally {
-      listeners.abort();
-    }
+    await this.wait((signal) => whenConnected(peer, signal));
   }
 
   private async gatherIce(peer: RTCPeerConnection) {
     if (peer.iceGatheringState === "complete") return;
+    await this.wait((signal) => whenRouteFound(peer, signal), "iceTimeout");
+  }
+
+  private async wait(event: (signal: AbortSignal) => Promise<void>, timeoutKind?: VoiceErrorKind) {
     const listeners = new AbortController();
-    let grace: ReturnType<typeof setTimeout> | undefined;
-    const listen = () =>
-      new Promise<void>((resolve) => {
-        const check = () => {
-          if (peer.iceGatheringState === "complete") return resolve();
-          // WebView2 may keep probing other interfaces long after STUN succeeds.
-          // Only start the grace period once the SDP we can send includes a candidate.
-          if (grace === undefined && mappedOrRelayCandidate.test(peer.localDescription?.sdp ?? "")) {
-            grace = setTimeout(resolve, iceGraceMs);
-          }
-        };
-        peer.addEventListener("icegatheringstatechange", check, { signal: listeners.signal });
-        peer.addEventListener("icecandidate", check, { signal: listeners.signal });
-        // A reused receiver may already have candidates and emit no new events.
-        check();
-      });
     try {
-      await this.step(listen, "iceTimeout");
+      await this.step(() => event(listeners.signal), timeoutKind);
     } finally {
-      clearTimeout(grace);
       listeners.abort();
     }
   }

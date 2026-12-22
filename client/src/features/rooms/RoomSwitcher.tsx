@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { ArrowRightLeft, X } from "lucide-react";
+import { ArrowRightLeft } from "lucide-react";
+import { DialogHeading } from "../../shared/DialogHeading";
 import { ROOM_LIMIT, trimJoinValue } from "../../shared/validation";
 import night from "../../shared/art/night.svg";
 
@@ -48,17 +49,11 @@ export function RoomSwitcher({ room, disabled, requiresInvitation, onSwitch }: R
             onSwitch(target, code);
           }}
         >
-          <div className="dialog-heading">
-            <h2 id="switch-title">Сменить комнату</h2>
-            <button
-              type="button"
-              className="close"
-              aria-label="Закрыть"
-              onClick={() => dialog.current?.close()}
-            >
-              <X size={20} />
-            </button>
-          </div>
+          <DialogHeading
+            id="switch-title"
+            title="Сменить комнату"
+            onClose={() => dialog.current?.close()}
+          />
           <label htmlFor="next-room">Название комнаты</label>
           <input
             id="next-room"

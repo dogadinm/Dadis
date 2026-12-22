@@ -3,6 +3,8 @@ import { isLocalHost, normalizeServerUrl } from "../shared/serverUrl";
 import type { CreateVoiceEngine, RoomAccessProvider } from "../voice";
 
 export interface VoiceBackend {
+  // Shows the invitation field in the form for a room. A backend with a lobby has no such form,
+  // so today only the tests turn it on.
   requiresInvitation: boolean;
   createLobby?(server: string): Lobby;
   createAccess(server: string): RoomAccessProvider;

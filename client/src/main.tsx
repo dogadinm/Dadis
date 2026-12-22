@@ -1,51 +1,59 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { invoke, isTauri } from "@tauri-apps/api/core";
-import { BrowserAudioDevices } from "./adapters/BrowserAudioDevices";
-import { BrowserTalkKey } from "./adapters/BrowserTalkKey";
-import { DesktopTalkKey } from "./adapters/DesktopTalkKey";
-import App from "./app/App";
-import { DadisRoomAccessProvider } from "./adapters/DadisRoomAccessProvider";
-import { LocalSettingsStore } from "./adapters/LocalSettingsStore";
-import { DadisLobby } from "./adapters/DadisLobby";
-import { defaultServerUrl, pinnedDesktopServer } from "./adapters/defaultServerUrl";
-import { LiveKitEngine } from "./features/voice/engine/LiveKitEngine";
-import { DadisVoiceAccess } from "./adapters/DadisVoiceAccess";
+import { isTauri } from "@tauri-apps/api/core";
+import { DadisLobby } from "./adapters/dadis/DadisLobby";
+import { DadisVoiceAccess } from "./adapters/dadis/DadisVoiceAccess";
+import { defaultServerUrl } from "./adapters/defaultServerUrl";
+import { LiveKitVoiceAccess } from "./adapters/livekit/LiveKitVoiceAccess";
+import { BrowserAudioDevices } from "./adapters/platform/BrowserAudioDevices";
+import { BrowserTalkShortcut } from "./adapters/platform/BrowserTalkShortcut";
+import { DesktopTalkShortcut } from "./adapters/platform/DesktopTalkShortcut";
+import { LocalSettingsStore } from "./adapters/platform/LocalSettingsStore";
+import { loadPinnedServer } from "./adapters/platform/pinnedServer";
 import { voiceBackendSelector } from "./adapters/voiceBackend";
-import { RtcVoiceEngine } from "./features/voice/engine/RtcVoiceEngine";
-import { DadisTransport } from "./features/voice/engine/dadis/DadisTransport";
+import App from "./app/App";
 import { Diagnostics } from "./features/diagnostics/Diagnostics";
+import { DadisTransport } from "./features/voice/engine/dadis/DadisTransport";
+import { LiveKitEngine } from "./features/voice/engine/livekit/LiveKitEngine";
+import { RtcVoiceEngine } from "./features/voice/engine/rtc/RtcVoiceEngine";
 import { VoiceSession } from "./voice";
 import { version } from "../package.json";
+
+// Shared styles first, then every feature. Later files may refine the earlier ones.
 import "./styles.css";
+import "./app/app.css";
+import "./features/rooms/rooms.css";
+import "./features/voice/components/voice.css";
+import "./features/settings/settings.css";
 import "./features/settings/audio.css";
 import "./features/lobby/lobby.css";
 import "./features/diagnostics/diagnostics.css";
 
+// The only place that knows every concrete class. The rest of the client depends on interfaces.
 const diagnostics = new Diagnostics({ version, system: navigator.userAgent });
 const devices = new BrowserAudioDevices();
 const shortcut =
-  isTauri() && navigator.userAgent.includes("Windows") ? new DesktopTalkKey() : new BrowserTalkKey();
-const pinned = pinnedDesktopServer();
-const defaultServer = defaultServerUrl(pinned ? await invoke<string>("worker_url") : undefined);
+  isTauri() && navigator.userAgent.includes("Windows")
+    ? new DesktopTalkShortcut()
+    : new BrowserTalkShortcut();
+const pinned = await loadPinnedServer();
+const defaultServer = pinned?.url ?? defaultServerUrl();
 const settingsStore = new LocalSettingsStore(defaultServer);
 
-// Load the desktop credential through local IPC only for the pinned server.
-const code = pinned
-  ? await invoke<string>("lobby_key", { server: defaultServer }).catch(() => "")
-  : undefined;
 const selectBackend = voiceBackendSelector(
   {
+    // Named after its hosting. The classes speak the Dadis protocol, which any host can serve.
     cloudflare: {
       requiresInvitation: true,
-      createLobby: (server) => new DadisLobby(server, server === defaultServer ? code : undefined),
+      createLobby: (server) =>
+        new DadisLobby(server, server === pinned?.url ? pinned.lobbyCode : undefined),
       createAccess: (server) => new DadisVoiceAccess(server),
       createEngine: (events) =>
         new RtcVoiceEngine(events, (callbacks) => new DadisTransport(callbacks, undefined, diagnostics)),
     },
     livekit: {
       requiresInvitation: false,
-      createAccess: (server) => new DadisRoomAccessProvider(server),
+      createAccess: (server) => new LiveKitVoiceAccess(server),
       createEngine: (events) => new LiveKitEngine(events),
     },
   },
@@ -72,10 +80,10 @@ createRoot(document.getElementById("root")!).render(
       devices={devices}
       shortcut={shortcut}
       defaultServer={defaultServer}
+      pinnedServer={!!pinned}
       settingsStore={settingsStore}
       createSession={createSession}
       createLobby={createLobby}
-      fixedServer={pinned}
       requiresInvitation={(server) => selectBackend(server).requiresInvitation}
     />
   </StrictMode>,

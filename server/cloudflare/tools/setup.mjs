@@ -1,12 +1,6 @@
-import {
-  appendFileSync,
-  existsSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
 import { randomBytes } from "node:crypto";
-import { parseEnv } from "node:util";
-import { file, readConfig } from "./config.mjs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { file, readConfig, readValues } from "./config.mjs";
 
 if (process.argv.includes("--check")) {
   readConfig({ requireLobby: true });
@@ -17,7 +11,7 @@ if (process.argv.includes("--check")) {
       mode: 0o600,
     });
   }
-  const values = parseEnv(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  const values = readValues();
   if (!Object.hasOwn(values, "DADIS_INVITE_KEY")) {
     appendFileSync(
       file,

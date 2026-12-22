@@ -26,7 +26,7 @@ Dadis.exe — основной клиент для Windows. Браузерную
 
 [Макет v0.3](docs/design-v0.3.md) с демонстрационными участниками до входа и локальным чатом остаётся отдельно. Команда `npm.cmd --prefix client run design:build` создаёт автономный файл `target/design/Dadis-v0.3.html`.
 
-**Сервер v0.5 для Cloudflare.** [Публикация и проверка](docs/cloudflare.md) · [Протокол dadis.v1](shared/cloudflare-voice.md). Облачный сервер на Rust собирается в WebAssembly. Для автоматического входа нужны актуальный Worker с миграцией v2 и общий ключ лобби в сборке. Готовый клиент можно проверить с локальным Worker командой `npm.cmd --prefix server/cloudflare run client:local` после [установки зависимостей](docs/cloudflare.md).
+**Сервер v0.5 для Cloudflare.** [Публикация и проверка](docs/cloudflare.md) · [Протокол dadis.v1](shared/protocol/README.md). Облачный сервер на Rust собирается в WebAssembly. Для автоматического входа нужны актуальный Worker с миграцией v2 и общий ключ лобби в сборке. Готовый клиент можно проверить с локальным Worker командой `npm.cmd --prefix server/cloudflare run client:local` после [установки зависимостей](docs/cloudflare.md).
 
 ## Локальный запуск в Windows с LiveKit
 
@@ -90,6 +90,13 @@ cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
+Код Worker компилируется только для WebAssembly, поэтому эти команды его не проверяют. После [подготовки](docs/cloudflare.md#1-подготовить-проект) и правок в `server/cloudflare` выполните ещё две.
+
+```powershell
+cargo clippy -p dadis-cloudflare --target wasm32-unknown-unknown --locked -- -D warnings
+npm.cmd --prefix server/cloudflare test
+```
+
 Отдельно запустить тесты голосового ядра в Node.js можно командой `npm.cmd --prefix client run test:voice`. Для форматирования TypeScript и TSX используйте `npm.cmd --prefix client run format`.
 
 Для теста звонка в Chrome завершите запущенные локальные сервисы. Команда `npm.cmd ci` нужна только для установки зависимостей теста.
@@ -106,18 +113,17 @@ npm.cmd ci --prefix tests/voice
 
 | Каталог | Назначение |
 | --- | --- |
-| [client/src/voice](client/src/voice/) | Ядро звонка и публичные интерфейсы на TypeScript |
-| [client/src/adapters](client/src/adapters/) | Доступ к комнатам Dadis, настройки, проверка звука и горячие клавиши |
-| [client/src/features](client/src/features/) | Интерфейс комнат, настройки, подключение React, WebRTC и LiveKit |
-| [client/src-tauri](client/src-tauri/) | Rust-оболочка Windows, окно и системный трей |
-| [server](server/) | Rust API, выдача JWT, раздача веб-сборки из `client/dist` |
-| [server/core](server/core/) | Общие правила голосовых комнат и приглашений на Rust |
+| [client/src](client/src/) | Интерфейс и голосовой клиент на TypeScript, общие для Dadis.exe и браузера |
+| [client/src-tauri](client/src-tauri/) | Rust-оболочка Windows: окно, системный трей и горячая клавиша |
+| [server/core](server/core/) | Правила комнат, лобби и доступа на Rust без привязки к хостингу |
 | [server/cloudflare](server/cloudflare/) | Облачный сервер на Rust, WebSocket и Realtime SFU |
-| [shared/voice-protocol](shared/voice-protocol/) | Общие типы сообщений комнаты dadis.v1 и лобби dadis.lobby.v1 |
-| [shared/openapi.yaml](shared/openapi.yaml) | Контракт HTTP API LiveKit |
-| [infrastructure/livekit](infrastructure/livekit/) | Установка медиасервера |
-| [scripts](scripts/) | Запуск и проверка локальных сервисов |
+| [server/livekit](server/livekit/) | Локальный сервер для разработки: токены LiveKit и раздача `client/dist` |
+| [shared/protocol](shared/protocol/) | Сообщения комнаты dadis.v1 и лобби dadis.lobby.v1 и их описание |
+| [shared/openapi.yaml](shared/openapi.yaml) | Контракт HTTP API локального сервера |
 | [tests/voice](tests/voice/) | Проверки звонка в браузере и приложении Windows |
-| [docs](docs/architecture.md) | Архитектура и конфигурация |
+| [scripts](scripts/) | Локальный запуск, установка LiveKit, типы протокола и сборка для друзей |
+| [docs](docs/) | Архитектура, инструкции и отчёты о версиях |
+
+[Карта проекта](docs/architecture.md#карта-проекта) показывает, что лежит внутри этих папок, где менять каждую часть и как добавлять новые.
 
 **Локальный сервер предназначен для доверенной сети.** Путь `/api/token` выдаёт токены без проверки членства в комнате. До реализации авторизации используйте сервис в доверенной среде.

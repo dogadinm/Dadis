@@ -214,9 +214,6 @@
   background: #ffffff0c;
   color: #cac7db;
 }
-.nickname-setting:has(+ label) {
-  margin-bottom: 16px;
-}
 .lobby-login {
   display: grid;
   grid-template-columns: 1.15fr 1fr;

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DadisTransport } from "./DadisTransport";
-import type { Command, Member } from "./protocol";
+import type { Participant, VoiceCommand } from "../../../../shared/protocol.generated";
 
 const url = "wss://example.test/v1/voice?room=Games&name=Lee";
 const token = "v1.123.secret";
-const me: Member = { id: "local", name: "Lee", muted: true, ready: false };
+const me: Participant = { id: "local", name: "Lee", muted: true, ready: false };
 const alex = { ...me, id: "a", ready: true };
 const sam = { ...alex, id: "b" };
 
@@ -23,7 +23,7 @@ class Socket {
   }
   onmessage?: (event: { data: string }) => void;
   onclose?: (event?: { code: number; reason: string }) => void;
-  commands: Command[] = [];
+  commands: VoiceCommand[] = [];
   close = vi.fn();
   send = vi.fn((data: string) => {
     if (data !== "ping") this.commands.push(JSON.parse(data));
@@ -33,7 +33,7 @@ class Socket {
     this.onmessage?.({ data: JSON.stringify(event) });
   }
 
-  roster(...members: Member[]) {
+  roster(...members: Participant[]) {
     this.emit({ type: "members", members: [me, ...members] });
   }
 }
@@ -104,7 +104,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function join(...members: Member[]) {
+async function join(...members: Participant[]) {
   const opening = transport.connect(url, token);
   socket.emit({ type: "welcome", id: me.id });
   socket.roster(...members);

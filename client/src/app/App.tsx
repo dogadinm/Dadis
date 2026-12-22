@@ -1,23 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Diagnostics } from "../features/diagnostics/Diagnostics";
 import type { Lobby } from "../features/lobby/Lobby";
 import { LobbyView } from "../features/lobby/LobbyView";
+import { useLobby } from "../features/lobby/useLobby";
 import { CallPanel } from "../features/rooms/CallPanel";
 import { JoinForm } from "../features/rooms/JoinForm";
-import { ServerSettings } from "../features/settings/ServerSettings";
-import type { AudioDevices, TalkShortcut } from "../features/settings/AudioDevices";
-import type { Accent, AudioSettings, SettingsStore } from "../features/settings/SettingsStore";
-import { useVoiceSession } from "../features/voice/hooks/useVoiceSession";
+import { applyAudioSettings } from "../features/settings/applyAudioSettings";
+import type { AudioDevices } from "../features/settings/AudioDevices";
+import { SettingsDialog, type SettingsChange } from "../features/settings/SettingsDialog";
+import { voiceThreshold, type SettingsStore } from "../features/settings/SettingsStore";
+import type { TalkShortcut } from "../features/voice/TalkShortcut";
+import { useVoiceSession } from "../features/voice/useVoiceSession";
 import { isMicEnabled, type VoiceSession } from "../voice";
+import { loadSettings } from "./loadSettings";
 import { errorMessage } from "./voiceMessages";
-
-const noLobby = () => undefined;
-const noSubscription = () => noLobby;
 
 interface AppProps {
   diagnostics?: Diagnostics;
   createLobby?: (server: string) => Lobby | undefined;
-  fixedServer?: boolean;
+  // The default server is the only one, as in Dadis.exe for friends.
+  pinnedServer?: boolean;
   devices: AudioDevices;
   shortcut: TalkShortcut;
   defaultServer: string;
@@ -28,7 +30,7 @@ interface AppProps {
 
 export default function App({
   defaultServer,
-  fixedServer = false,
+  pinnedServer = false,
   createLobby,
   settingsStore,
   createSession,
@@ -37,30 +39,18 @@ export default function App({
   devices,
   shortcut,
 }: AppProps) {
-  const [settings, setSettings] = useState(() => {
-    const saved = { ...settingsStore.load() };
-    if (fixedServer) {
-      saved.server = defaultServer;
-      if (!saved.name.trim() || Array.from(saved.name).length > 32 || /\p{Cc}/u.test(saved.name))
-        saved.name = "Гость " + (1000 + Math.floor(Math.random() * 9000));
-    }
-    if (devices.supportsOutput) return saved;
-    return { ...saved, audio: { ...saved.audio, outputId: "" } };
-  });
-  const { server, name, room, accent, audio } = settings;
-  const lobby = useMemo(() => createLobby?.(server), [createLobby, server]);
-  const lobbyState = useSyncExternalStore(
-    lobby?.subscribe ?? noSubscription,
-    lobby?.getSnapshot ?? noLobby,
+  const [settings, setSettings] = useState(() =>
+    loadSettings(settingsStore, devices, pinnedServer ? defaultServer : undefined),
   );
+  const { server, name, room, accent, audio } = settings;
+  const { lobby, state: lobbyState } = useLobby(createLobby, server);
   useEffect(() => {
-    if (fixedServer || lobbyState?.phase === "online") settingsStore.saveName?.(name);
-  }, [lobbyState?.phase, name, settingsStore, fixedServer]);
+    if (pinnedServer || lobbyState?.phase === "online") settingsStore.saveName(name);
+  }, [lobbyState?.phase, name, settingsStore, pinnedServer]);
 
   const needsInvitation = requiresInvitation?.(server) ?? false;
-  const { inputId, outputId, mode, talkKey } = audio;
+  const { mode, talkKey } = audio;
   const pushToTalk = mode === "ptt";
-  const voiceThresholdDb = mode === "voice" ? audio.thresholdDb : undefined;
   const [session, setSession] = useState(() => createSession(server));
   const [startMic, setStartMic] = useState(true);
   const voice = useVoiceSession(session);
@@ -82,41 +72,27 @@ export default function App({
     [session],
   );
 
-  async function changeSettings(address: string, color: Accent, next: AudioSettings, nickname?: string) {
-    if (address !== server && (fixedServer || (lobby && lobby.getSnapshot().phase !== "offline")))
-      return false;
-    const state = session.getSnapshot();
-    if (state.phase === "connected" && !state.busy) {
-      // Switching modes must never leave the old open mic transmitting.
-      if (next.mode === "ptt" && mode === "open" && isMicEnabled(state.call)) {
-        await session.setMicEnabled(false);
-        const current = session.getSnapshot();
-        if (current.phase !== "connected" || isMicEnabled(current.call)) return false;
-      }
-      const routeChanged = inputId !== next.inputId || outputId !== next.outputId;
-      if (routeChanged) {
-        const applied = await session.setDevices({ inputId: next.inputId, outputId: next.outputId });
-        if (!applied) return false;
-      }
-      const threshold = next.mode === "voice" ? next.thresholdDb : undefined;
-      if (threshold !== voiceThresholdDb && !(await session.setVoiceActivation(threshold ?? null))) {
-        if (routeChanged) await session.setDevices({ inputId, outputId });
-        return false;
-      }
-    } else if (state.phase !== "disconnected") return false;
-    if (server !== address && state.phase === "disconnected") {
-      settingsStore.saveServer(address);
-      setSession(createSession(address));
+  async function changeSettings(change: SettingsChange) {
+    const moving = change.server !== server;
+    if (moving && (pinnedServer || (lobby && lobby.getSnapshot().phase !== "offline"))) return false;
+    // The server stays the same during a call, and the call must accept the new audio first.
+    const inCall = session.getSnapshot().phase !== "disconnected";
+    if (inCall && !(await applyAudioSettings(session, audio, change.audio))) return false;
+    if (moving && !inCall) {
+      settingsStore.saveServer(change.server);
+      setSession(createSession(change.server));
     }
-    settingsStore.saveAccent(color);
-    settingsStore.saveAudio(next);
-    if (mode !== next.mode && (next.mode === "ptt" || mode !== "open")) setStartMic(false);
+    settingsStore.saveAccent(change.accent);
+    settingsStore.saveAudio(change.audio);
+    // Except from the open mic to voice activation, a new mode starts with the microphone off.
+    const nextMode = change.audio.mode;
+    if (mode !== nextMode && (nextMode === "ptt" || mode !== "open")) setStartMic(false);
     setSettings((current) => ({
       ...current,
-      audio: next,
-      name: nickname ?? current.name,
-      accent: color,
-      server: state.phase === "disconnected" ? address : server,
+      audio: change.audio,
+      name: change.nickname ?? current.name,
+      accent: change.accent,
+      server: inCall ? server : change.server,
     }));
     return true;
   }
@@ -127,10 +103,11 @@ export default function App({
   }
 
   async function join(target: string, user: string, micEnabled: boolean, invitation?: string) {
+    const { inputId, outputId } = audio;
     const joined = await session.join(target, user, {
       ...(invitation && { invitation }),
       micEnabled: !pushToTalk && micEnabled,
-      voiceThresholdDb,
+      voiceThresholdDb: voiceThreshold(audio),
       devices: inputId || outputId ? { inputId, outputId } : undefined,
     });
     if (!joined || lobby) return;
@@ -180,11 +157,11 @@ export default function App({
           <img src="/dadis.svg" alt="" />
           Dadis
         </div>
-        <ServerSettings
+        <SettingsDialog
           server={server}
           defaultServer={defaultServer}
-          fixedServer={fixedServer}
-          nickname={fixedServer || lobbyState?.phase === "online" ? name : undefined}
+          pinnedServer={pinnedServer}
+          nickname={pinnedServer || lobbyState?.phase === "online" ? name : undefined}
           inCall={!!call}
           accent={accent}
           audio={audio}
@@ -200,7 +177,7 @@ export default function App({
       <main>
         {lobby && lobbyState ? (
           <LobbyView
-            automatic={fixedServer}
+            pinnedServer={pinnedServer}
             key={server}
             lobby={lobby}
             state={lobbyState}

@@ -146,9 +146,9 @@ try {
     if ($Check) { return }
     if ($TestVoice) {
         if ($Desktop) {
-            node.exe .\tests\voice\call.cjs $url --desktop
+            node.exe .\tests\voice\livekit-client.mjs $url --desktop
         } else {
-            node.exe .\tests\voice\call.cjs $url
+            node.exe .\tests\voice\livekit-client.mjs $url
         }
         if ($LASTEXITCODE -ne 0) { throw 'Voice test failed.' }
         return

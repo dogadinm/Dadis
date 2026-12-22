@@ -1,28 +1,13 @@
 //! The shared lobby persists the group directory; no media is negotiated here.
-use crate::diagnostics;
-use dadis_core::lobby::Groups;
+use dadis_core::lobby::{Groups, Visitor};
 use dadis_protocol::lobby::{Command, ErrorCode, Event, PROTOCOL, parse};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use worker::{
-    Date, DurableObject, Env, Error, Method, Request, Response, Result, State, Stub, WebSocket,
-    WebSocketIncomingMessage, WebSocketPair, WebSocketRequestResponsePair, durable_object,
+    Date, DurableObject, Env, Error, Request, Response, Result, State, WebSocket,
+    WebSocketIncomingMessage, durable_object,
 };
 
-pub fn lobby_stub(env: &Env) -> Result<Stub> {
-    env.durable_object("LOBBY")?.get_by_name("friends")
-}
-
-pub fn group_stub(env: &Env, id: &str) -> Result<Stub> {
-    env.durable_object("ROOMS")?
-        .get_by_name(&format!("group:{id}"))
-}
-
-#[derive(Serialize, Deserialize, Default)]
-struct Window {
-    start_ms: u64,
-    count: u32,
-}
+use crate::{diagnostics, durable_objects, websocket};
 
 fn reject(ws: &WebSocket, code: ErrorCode) -> Result<()> {
     ws.send(&Event::Error { code })
@@ -42,9 +27,7 @@ pub struct Lobby {
 
 impl DurableObject for Lobby {
     fn new(state: State, env: Env) -> Self {
-        if let Ok(pair) = WebSocketRequestResponsePair::new("ping", "pong") {
-            state.set_websocket_auto_response(&pair);
-        }
+        websocket::answer_pings(&state);
         Self { state, env }
     }
 
@@ -54,14 +37,8 @@ impl DurableObject for Lobby {
         if let Some(id) = req.path().strip_prefix("/groups/") {
             return Ok(Response::empty()?.with_status(if groups.contains(id) { 204 } else { 404 }));
         }
-        let WebSocketPair { client, server } = WebSocketPair::new()?;
-        self.state.accept_web_socket(&server);
-        server.serialize_attachment(Window::default())?;
-        server.send_with_str(snapshot(&groups)?)?;
-        let mut response = Response::from_websocket(client)?;
-        response
-            .headers_mut()
-            .set("Sec-WebSocket-Protocol", PROTOCOL)?;
+        let (ws, response) = websocket::accept(&self.state, PROTOCOL, Visitor::default())?;
+        ws.send_with_str(snapshot(&groups)?)?;
         Ok(response)
     }
 
@@ -70,20 +47,14 @@ impl DurableObject for Lobby {
         ws: WebSocket,
         message: WebSocketIncomingMessage,
     ) -> Result<()> {
-        let Some(mut window) = ws.deserialize_attachment::<Window>()? else {
+        let Some(mut visitor) = ws.deserialize_attachment::<Visitor>()? else {
             return Ok(());
         };
-        let now = Date::now().as_millis();
-        if now.saturating_sub(window.start_ms) >= 10_000 {
-            window.start_ms = now;
-            window.count = 0;
-        }
-        if window.count >= 60 {
+        if !visitor.allow_message(Date::now().as_millis()) {
             let _ = reject(&ws, ErrorCode::RateLimited);
             return ws.close(Some(1008), Some("rate_limited"));
         }
-        window.count += 1;
-        ws.serialize_attachment(&window)?;
+        ws.serialize_attachment(&visitor)?;
         let WebSocketIncomingMessage::String(text) = message else {
             return reject(&ws, ErrorCode::InvalidMessage);
         };
@@ -137,16 +108,9 @@ impl Lobby {
         for listener in self.state.get_websockets() {
             let _ = listener.send_with_str(&message);
         }
-
-        if let Some(id) = deleted {
-            let request = Request::new("https://room.internal/", Method::Delete)?;
-            let response = group_stub(&self.env, &id)?
-                .fetch_with_request(request)
-                .await?;
-            if response.status_code() != 204 {
-                return Err("Group shutdown failed".into());
-            }
+        match deleted {
+            Some(id) => durable_objects::close_group(&self.env, &id).await,
+            None => Ok(()),
         }
-        Ok(())
     }
 }

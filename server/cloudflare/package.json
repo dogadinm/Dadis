@@ -11,7 +11,7 @@
     "invite": "node tools/invite.mjs",
     "login": "wrangler login",
     "smoke": "node tools/smoke.mjs",
-    "audio": "node ../../tests/voice/cloudflare.mjs",
+    "audio": "node ../../tests/voice/cloudflare-audio.mjs",
     "client:local": "npm run check && node test/relay.mjs --client",
     "audio:local": "npm run check && node test/relay.mjs",
     "check": "wrangler deploy --dry-run --outdir .wrangler/check",

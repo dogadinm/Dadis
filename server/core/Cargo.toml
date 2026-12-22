@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-dadis-protocol = { path = "../../shared/voice-protocol" }
+dadis-protocol = { path = "../../shared/protocol" }
 base64 = "0.22"
 hmac = "0.13"
 serde = { version = "1", features = ["derive"] }

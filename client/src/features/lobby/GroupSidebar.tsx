@@ -1,10 +1,10 @@
-import { useRef, useState } from "react";
-import { AudioLines, House, LogOut, Plus, Trash2, Volume2, X } from "lucide-react";
+import { useRef } from "react";
+import { AudioLines, House, LogOut, Plus, Trash2, Volume2 } from "lucide-react";
 import { Avatar } from "../../shared/Avatar";
-import { trimJoinValue } from "../../shared/validation";
+import { GroupDialog, type GroupDialogHandle } from "./GroupDialog";
 import type { Group } from "./Lobby";
 
-interface Props {
+interface GroupSidebarProps {
   name: string;
   groups: readonly Group[];
   active?: string;
@@ -28,22 +28,8 @@ export function GroupSidebar({
   onExit,
   onCreate,
   onDelete,
-}: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [target, setTarget] = useState<Group | null>(null);
-  const [draft, setDraft] = useState("");
-  const value = trimJoinValue(draft);
-  const duplicate = groups.some((group) => group.name.toLowerCase() === value.toLowerCase());
-  const tooLong = Array.from(value).length > 32;
-  const valid = target
-    ? groups.some((group) => group.id === target.id)
-    : !!value && !duplicate && !tooLong;
-  function show(group: Group | null) {
-    setDraft("");
-    setTarget(group);
-    dialog.current?.showModal();
-    if (!group) dialog.current?.querySelector("input")?.focus();
-  }
+}: GroupSidebarProps) {
+  const dialog = useRef<GroupDialogHandle>(null);
   return (
     <aside className="group-sidebar" aria-label="Голосовые группы">
       <button
@@ -61,7 +47,7 @@ export function GroupSidebar({
           aria-label="Создать группу"
           title="Создать группу"
           disabled={offline}
-          onClick={() => show(null)}
+          onClick={() => dialog.current?.show()}
         >
           <Plus size={18} />
         </button>
@@ -87,7 +73,7 @@ export function GroupSidebar({
                 disabled={offline}
                 title="Удалить группу"
                 aria-label={`Удалить группу «${group.name}»`}
-                onClick={() => show(group)}
+                onClick={() => dialog.current?.show(group)}
               >
                 <Trash2 size={15} />
               </button>
@@ -107,74 +93,13 @@ export function GroupSidebar({
           </button>
         )}
       </div>
-      <dialog ref={dialog} aria-labelledby="group-dialog-title">
-        <form
-          id="group-dialog"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!valid || offline) return;
-            dialog.current?.close();
-            if (target) onDelete(target.id);
-            else onCreate(value);
-          }}
-        >
-          <div className="dialog-heading">
-            <h2 id="group-dialog-title">{target ? "Удалить группу?" : "Новая группа"}</h2>
-            <button
-              type="button"
-              className="close"
-              aria-label="Закрыть"
-              onClick={() => dialog.current?.close()}
-            >
-              <X size={20} />
-            </button>
-          </div>
-          {target ? (
-            <p>
-              {valid ? (
-                <>
-                  Группа «<strong>{target.name}</strong>» исчезнет у всех. Текущий звонок в ней
-                  завершится.
-                </>
-              ) : (
-                "Эту группу уже удалили."
-              )}
-            </p>
-          ) : (
-            <label>
-              Название группы
-              <input
-                autoFocus
-                id="group-name"
-                autoComplete="off"
-                className="field"
-                value={draft}
-                placeholder="Например, Игры"
-                onChange={(event) => setDraft(event.target.value)}
-              />
-            </label>
-          )}
-          {!target && (duplicate || tooLong) && (
-            <p role="alert" className="error">
-              {duplicate
-                ? "Группа с таким названием уже есть."
-                : "В названии может быть до 32 символов."}
-            </p>
-          )}
-          <div className="dialog-footer">
-            <button type="button" className="reset" onClick={() => dialog.current?.close()}>
-              Отмена
-            </button>
-            <button
-              type="submit"
-              className={target ? "primary danger" : "primary"}
-              disabled={!valid || offline}
-            >
-              {target ? "Удалить" : "Создать"}
-            </button>
-          </div>
-        </form>
-      </dialog>
+      <GroupDialog
+        ref={dialog}
+        groups={groups}
+        offline={offline}
+        onCreate={onCreate}
+        onDelete={onDelete}
+      />
     </aside>
   );
 }

@@ -18,7 +18,9 @@ fn worker_origin(value: &str, allow_local: bool) -> String {
     url.origin().ascii_serialization()
 }
 
-fn desktop_lobby() -> (String, String) {
+/// The address and lobby code to embed, or empty values for a build without a pinned server.
+/// `isPinnedBuild` in client/src/adapters/platform/pinnedServer.ts repeats this condition.
+fn pinned_server() -> (String, String) {
     // The friends build deliberately ships a revocable lobby credential.
     // Never bundle the file itself, the invitation signer, or the SFU credentials.
     if env::var("PROFILE").as_deref() != Ok("release")
@@ -86,7 +88,7 @@ fn main() {
         println!("cargo:rerun-if-env-changed={name}");
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let (origin, key) = desktop_lobby();
+    let (origin, key) = pinned_server();
     fs::write(out.join("worker-url"), origin).expect("Cannot prepare the desktop Worker address");
     fs::write(out.join("lobby-key"), key).expect("Cannot prepare the desktop lobby credential");
     tauri_build::build()

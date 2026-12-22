@@ -4,7 +4,7 @@ import { Avatar } from "../../shared/Avatar";
 import { Landscape } from "../../shared/art/Landscape";
 import { trimJoinValue } from "../../shared/validation";
 
-interface Props {
+interface LobbyLoginProps {
   name: string;
   busy: boolean;
   onNameChange: (value: string) => void;
@@ -14,7 +14,15 @@ interface Props {
   error?: string;
 }
 
-export function LobbyLogin({ name, busy, onNameChange, onEnter, onCancel, onEdit, error }: Props) {
+export function LobbyLogin({
+  name,
+  busy,
+  onNameChange,
+  onEnter,
+  onCancel,
+  onEdit,
+  error,
+}: LobbyLoginProps) {
   const [code, setCode] = useState("");
   const user = trimJoinValue(name);
   return (

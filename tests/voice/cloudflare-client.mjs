@@ -1,41 +1,9 @@
 // Exercise the production React client against the local Rust Worker, with no external requests.
-import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { createServer as tcpServer, connect } from "node:net";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import media from "./media.cjs";
-
-const { sound, volume, waitForRemoteMic } = media;
-
-async function buildClient(origin) {
-  const root = new URL("../../client/", import.meta.url);
-  const require = createRequire(new URL("package.json", root));
-  const { build } = await import(pathToFileURL(require.resolve("vite")));
-  const result = await build({
-    root: fileURLToPath(root),
-    envDir: false,
-    logLevel: "warn",
-    define: {
-      "import.meta.env.VITE_DADIS_VOICE_BACKEND": JSON.stringify("cloudflare"),
-      "import.meta.env.VITE_DADIS_SERVER_URL": JSON.stringify(origin),
-    },
-    build: { write: false },
-  });
-  const assets = new Map();
-  for (const { output } of [result].flat()) {
-    for (const file of output) {
-      assets.set(
-        "/" + file.fileName,
-        file.type === "chunk" ? file.code : file.source,
-      );
-    }
-  }
-  assets.set("/dadis.svg", await readFile(new URL("public/dadis.svg", root)));
-  return assets;
-}
+import { buildFriendsApp, withDesktop } from "./support/desktop.mjs";
+import { sound, volume, waitForRemoteMic } from "./support/media.mjs";
+import { startSocketProxy } from "./support/socket-proxy.mjs";
+import { serveClient } from "./support/web-client.mjs";
 
 function syntheticAudio() {
   window.signals = [];
@@ -66,62 +34,12 @@ function syntheticAudio() {
 }
 
 export async function testDadisClient(browser, { origin }, lobbyCode) {
-  // A client has separate lobby and voice sockets. Identify each by its HTTP
-  // request line so a simulated TCP failure only affects the requested channel.
-  const sockets = new Map();
-  const relay = tcpServer((socket) => {
-    sockets.set(socket, null);
-    let requestLine = "";
-    function identify(chunk) {
-      const end = chunk.indexOf(10);
-      requestLine += chunk.toString(
-        "latin1",
-        0,
-        end === -1 ? chunk.length : end,
-      );
-      if (end === -1) return;
-      socket.off("data", identify);
-      const url = new URL(requestLine.split(" ")[1], origin);
-      sockets.set(socket, url);
-    }
-    socket.on("data", identify);
-    const worker = connect(Number(new URL(origin).port), "127.0.0.1");
-    socket
-      .on("close", () => {
-        sockets.delete(socket);
-        worker.destroy();
-      })
-      .on("error", () => socket.destroy());
-    worker
-      .on("close", () => socket.destroy())
-      .on("error", () => worker.destroy());
-    socket.pipe(worker).pipe(socket);
-  });
-  await new Promise((resolve, reject) =>
-    relay.on("error", reject).listen(0, "127.0.0.1", resolve),
-  );
-  const server = new URL("http://127.0.0.1:" + relay.address().port);
-  let assets;
+  const proxy = await startSocketProxy(origin);
+  let web;
   const room = "Друзья";
   const friendsBuild = process.argv.includes("--friends");
   const errors = [];
-  const mime = {
-    js: "text/javascript",
-    css: "text/css",
-    html: "text/html",
-    woff2: "font/woff2",
-    svg: "image/svg+xml",
-  };
-  const web = createServer((request, response) => {
-    const file = request.url === "/" ? "/index.html" : request.url;
-    if (!assets.has(file) || file.includes("/livekit-")) {
-      errors.push("Unexpected request " + file);
-      response.writeHead(404).end();
-      return;
-    }
-    response.writeHead(200, { "Content-Type": mime[file.split(".").pop()] });
-    response.end(assets.get(file));
-  });
+
   async function client(name, desktop) {
     const page =
       desktop ??
@@ -156,7 +74,7 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
       await page.evaluate(syntheticAudio);
     } else {
       await page.addInitScript(syntheticAudio);
-      await page.goto("http://127.0.0.1:" + web.address().port);
+      await page.goto(web.url);
     }
     await page.fill("#name", name);
     await page.fill("#lobby-code", lobbyCode);
@@ -207,21 +125,12 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
   }
 
   async function interrupt(page, name, path) {
-    const matches = [...sockets.entries()].filter(
-      ([, url]) =>
-        url?.pathname === path && url.searchParams.get("name") === name,
-    );
-    assert.equal(
-      matches.length,
-      1,
-      "Expected exactly one open " + path + " socket for " + name,
-    );
     const count = await page.evaluate(
       (path) =>
         window.signals.filter((ws) => new URL(ws.url).pathname === path).length,
       path,
     );
-    matches[0][0].destroy();
+    proxy.breakConnection(path, name);
     await page.waitForFunction(
       ({ path, count }) => {
         const channel = window.signals.filter(
@@ -381,41 +290,23 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     );
   }
   try {
-    assets = await buildClient(server.origin);
-    await new Promise((resolve, reject) =>
-      web.on("error", reject).listen(0, "127.0.0.1", resolve),
+    web = await serveClient(proxy.origin, (file) =>
+      errors.push("Unexpected request " + file),
     );
     if (friendsBuild) {
-      const { withDesktop } = await import("./desktop.cjs");
-      execFileSync(
-        process.execPath,
-        ["node_modules/@tauri-apps/cli/tauri.js", "build", "--no-bundle"],
-        {
-          cwd: new URL("../../client/", import.meta.url),
-          env: {
-            ...process.env,
-            VITE_DADIS_VOICE_BACKEND: "auto",
-            VITE_DADIS_SERVER_URL: server.origin,
-            DADIS_DESKTOP_LOBBY_KEY: lobbyCode,
-          },
-          stdio: "inherit",
-          windowsHide: true,
-        },
-      );
-      await withDesktop(server, run, async (page) => {
+      buildFriendsApp(proxy.origin, lobbyCode);
+      await withDesktop(proxy.origin, run, async (page) => {
         page.setDefaultTimeout(15000);
         await page.addInitScript(syntheticAudio);
         await page.reload();
       });
     } else if (process.argv.includes("--desktop")) {
-      const { withDesktop } = await import("./desktop.cjs");
-      await withDesktop(server, run);
+      await withDesktop(proxy.origin, run);
     } else {
       await run();
     }
   } finally {
-    relay.close();
-    for (const socket of sockets.keys()) socket.destroy();
-    web.close();
+    proxy.close();
+    web?.close();
   }
 }

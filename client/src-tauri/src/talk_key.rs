@@ -1,3 +1,4 @@
+//! The push-to-talk key, which also works while another window is active.
 use std::{
     ptr::null_mut,
     sync::{

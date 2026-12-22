@@ -1,6 +1,3 @@
-.settings-tabs:has(> :nth-child(3)) {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
 .diagnostics-panel {
   display: grid;
   gap: 12px;
@@ -43,7 +40,4 @@
 }
 .diagnostics-panel .help {
   margin: 0;
-}
-.settings-dialog .dialog-footer .primary {
-  margin-left: auto;
 }

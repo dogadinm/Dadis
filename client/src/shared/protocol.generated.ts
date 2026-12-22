@@ -1,4 +1,4 @@
-// Generated from shared/voice-protocol. Do not edit.
+// Generated from shared/protocol. Do not edit.
 // Run npm --prefix client run protocol after changing the Rust types.
 
 export const VOICE_PROTOCOL = "dadis.v1";

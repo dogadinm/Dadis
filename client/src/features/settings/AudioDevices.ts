@@ -20,10 +20,3 @@ export interface AudioDevices {
   ): Promise<void>;
   playTest(outputId: string, signal: AbortSignal): Promise<void>;
 }
-
-export type TalkKey = "F8" | "F9" | "F10";
-
-export interface TalkShortcut {
-  readonly global: boolean;
-  listen(key: TalkKey, onHold: (held: boolean) => void, onError: () => void): () => void;
-}

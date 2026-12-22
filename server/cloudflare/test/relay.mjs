@@ -1,12 +1,11 @@
-import { workerBundle } from "./bundle.mjs";
 // Development-only WebRTC relay for testing the Worker without an SFU account.
-import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
-import { createRequire } from "node:module";
-import { testAudio } from "../../../tests/voice/cloudflare.mjs";
-const { chromium } = createRequire(
-  new URL("../../../tests/voice/package.json", import.meta.url),
-)("playwright-core");
+import { Miniflare, Response } from "miniflare";
+import { testAudio } from "../../../tests/voice/cloudflare-audio.mjs";
+import { testDadisClient } from "../../../tests/voice/cloudflare-client.mjs";
+import { launchBrowser } from "../../../tests/voice/support/browser.mjs";
+import { workerOptions } from "./local-worker.mjs";
 
+// Runs in a browser page and answers like the SFU API.
 async function relay({ id, operation, data }) {
   window.peers ??= new Map();
   if (id === "new") {
@@ -56,24 +55,11 @@ async function relay({ id, operation, data }) {
 
 const key = "a".repeat(64);
 const lobbyCode = "local-lobby-".repeat(2);
-const browser = await chromium.launch({
-  channel: process.env.DADIS_BROWSER || "chrome",
-  args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required"],
-});
+const browser = await launchBrowser();
 const page = await browser.newPage();
 const mf = new Miniflare(
-  convertV4MiniflareOptions({
-    cf: false,
-    ...workerBundle,
-    ratelimits: {
-      JOIN_LIMIT: { namespace_id: "50125", simple: { limit: 30, period: 60 } },
-    },
-    bindings: {
-      DADIS_INVITE_KEY: key,
-      DADIS_LOBBY_KEY: lobbyCode,
-      REALTIME_SFU_APP_ID: "test",
-      REALTIME_SFU_APP_SECRET: "test",
-    },
+  workerOptions({
+    bindings: { DADIS_INVITE_KEY: key, DADIS_LOBBY_KEY: lobbyCode },
     async outboundService(request) {
       const [id, ...path] = request.url.split("/sessions/")[1].split("/");
       const body = await request.text();
@@ -89,8 +75,6 @@ const mf = new Miniflare(
 );
 try {
   if (process.argv.includes("--client")) {
-    const { testDadisClient } =
-      await import("../../../tests/voice/cloudflare-client.mjs");
     await testDadisClient(browser, await mf.ready, lobbyCode);
   } else {
     await testAudio(browser, await mf.ready, key);

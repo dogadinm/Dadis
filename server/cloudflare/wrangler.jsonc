@@ -2,7 +2,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "dadis-dev",
   "main": "build/index.js",
-  "build": { "command": "node tools/build.mjs", "watch_dir": ["src", "../core/src", "../../shared/voice-protocol/src"] },
+  "build": { "command": "node tools/build.mjs", "watch_dir": ["src", "../core/src", "../../shared/protocol/src"] },
   "compatibility_date": "2026-06-01",
   "workers_dev": true,
   "preview_urls": false,

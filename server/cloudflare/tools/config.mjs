@@ -3,8 +3,13 @@ import { parseEnv } from "node:util";
 
 export const file = new URL("../../.env.cloudflare", import.meta.url);
 
+export function readValues() {
+  return parseEnv(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+}
+
+// The values that are safe to deploy or to sign invitations with.
 export function readConfig({ requireLobby = false } = {}) {
-  const values = parseEnv(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  const values = readValues();
   const {
     REALTIME_SFU_APP_ID,
     REALTIME_SFU_APP_SECRET,

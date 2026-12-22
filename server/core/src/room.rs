@@ -2,8 +2,10 @@
 //! The caller supplies the room snapshot, participant ID and time.
 use std::collections::BTreeMap;
 
-use dadis_protocol::{Command, Participant};
+use dadis_protocol::voice::{Command, Participant};
 use serde::{Deserialize, Serialize};
+
+use crate::limits;
 
 #[derive(Serialize, Deserialize)]
 pub struct Member {
@@ -71,12 +73,7 @@ impl Member {
     }
 
     pub fn allow_message(&mut self, now_ms: u64) -> bool {
-        if now_ms.saturating_sub(self.window_ms) >= 10_000 {
-            self.window_ms = now_ms;
-            self.count = 0;
-        }
-        self.count = self.count.saturating_add(1);
-        self.count <= 60
+        limits::allow_message(&mut self.window_ms, &mut self.count, now_ms)
     }
 
     // Only subscription needs a roster. Caller provides the other members of this room.
@@ -179,8 +176,23 @@ impl Member {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
     fn member(id: &str) -> Member {
         Member::new(id.into(), "Guest".into(), 100)
+    }
+
+    #[test]
+    fn a_saved_member_keeps_its_format() {
+        let saved = json!({
+            "public": {"id": "a", "name": "Guest", "ready": true, "muted": false},
+            "sender": {"session": "tx", "mid": "0"},
+            "receiver": {"session": "rx", "mids": {"b": "1"}, "pending": true},
+            "window_ms": 100,
+            "count": 2,
+        });
+        let member: Member = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(serde_json::to_value(member).unwrap(), saved);
     }
 
     #[test]

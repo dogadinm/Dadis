@@ -88,7 +88,7 @@ function setup(requiresInvitation?: (server: string) => boolean, lobby?: Lobby, 
       settingsStore={settingsStore}
       createSession={createSession}
       requiresInvitation={requiresInvitation}
-      fixedServer={!!lobby}
+      pinnedServer={!!lobby}
       createLobby={() => lobby}
     />,
   );

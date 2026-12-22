@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { TalkShortcut } from "../../settings/AudioDevices";
+import type { TalkShortcut } from "../TalkShortcut";
 import { PushToTalkButton } from "./PushToTalkButton";
 
 afterEach(cleanup);

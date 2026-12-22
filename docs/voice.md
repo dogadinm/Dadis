@@ -14,9 +14,9 @@
 
 ```ts
 import { VoiceSession } from "./voice";
-import { DadisVoiceAccess } from "./adapters/DadisVoiceAccess";
-import { RtcVoiceEngine } from "./features/voice/engine/RtcVoiceEngine";
+import { DadisVoiceAccess } from "./adapters/dadis/DadisVoiceAccess";
 import { DadisTransport } from "./features/voice/engine/dadis/DadisTransport";
+import { RtcVoiceEngine } from "./features/voice/engine/rtc/RtcVoiceEngine";
 
 export function createCall(server: string) {
   const session = new VoiceSession({
@@ -37,11 +37,11 @@ export function createCall(server: string) {
 
 ```ts
 import { VoiceSession } from "./voice";
-import { DadisRoomAccessProvider } from "./adapters/DadisRoomAccessProvider";
-import { LiveKitEngine } from "./features/voice/engine/LiveKitEngine";
+import { LiveKitVoiceAccess } from "./adapters/livekit/LiveKitVoiceAccess";
+import { LiveKitEngine } from "./features/voice/engine/livekit/LiveKitEngine";
 
 const session = new VoiceSession({
-  access: new DadisRoomAccessProvider("http://127.0.0.1:3000"),
+  access: new LiveKitVoiceAccess("http://127.0.0.1:3000"),
   createEngine: (events) => new LiveKitEngine(events),
 });
 
@@ -83,7 +83,7 @@ export async function close() {
 | `retryPlayback()` | Повторяет запуск воспроизведения после действия пользователя, если `call.playbackBlocked` равно `true`. |
 | `clearError()` | Сбрасывает последнюю ошибку. Для локализации используйте `error.kind`. |
 
-При входе с микрофоном ошибка `iceTimeout` означает, что за 20 секунд WebRTC не закончил сбор сетевых адресов и Dadis не смог отправить локальное описание соединения. Если адрес `srflx` или `relay` уже доступен, клиент даёт остальным интерфейсам до 500 мс и продолжает согласование. Подробнее в [протоколе](../shared/cloudflare-voice.md).
+При входе с микрофоном ошибка `iceTimeout` означает, что за 20 секунд WebRTC не закончил сбор сетевых адресов и Dadis не смог отправить локальное описание соединения. Если адрес `srflx` или `relay` уже доступен, клиент даёт остальным интерфейсам до 500 мс и продолжает согласование. Подробнее в [протоколе](../shared/protocol/README.md).
 
 Состояния звонка — `disconnected`, `connecting`, `connected`, `reconnecting`, `disconnecting`. Во время переподключения сессия сохраняет сведения о комнате. Состояние микрофона возвращает `isMicEnabled(call)`. Для кнопок микрофона и звука учитывайте `busy` и доступность фазы `connected`.
 
@@ -97,7 +97,7 @@ export async function close() {
 
 ## Как заменить часть реализации
 
-Если свой сервер сохраняет протокол `dadis.v1`, оставьте клиент как есть и реализуйте на Rust [MediaServer](../server/core/src/media.rs). Для другого протокола с теми же дорожками WebRTC реализуйте [RtcTransport](../client/src/features/voice/engine/RtcTransport.ts). Транспорт отвечает за соединение, события состава, получение дорожек, публикацию микрофона и сигнал выключения. Он сообщает об обрыве, закрывает свои входящие дорожки и соединения. Захват микрофона, порог активации, воспроизведение и повторные попытки остаются в [RtcVoiceEngine](../client/src/features/voice/engine/RtcVoiceEngine.ts).
+Если свой сервер сохраняет протокол `dadis.v1`, оставьте клиент как есть и реализуйте на Rust [MediaServer](../server/core/src/media.rs). Для другого протокола с теми же дорожками WebRTC реализуйте [RtcTransport](../client/src/features/voice/engine/rtc/RtcTransport.ts). Транспорт отвечает за соединение, события состава, получение дорожек, публикацию микрофона и сигнал выключения. Он сообщает об обрыве, закрывает свои входящие дорожки и соединения. Захват микрофона, порог активации, воспроизведение и повторные попытки остаются в [RtcVoiceEngine](../client/src/features/voice/engine/rtc/RtcVoiceEngine.ts).
 
 Для полностью своего движка добавьте запись в `main.tsx` с нужными фабриками и выберите её по имени в `VITE_DADIS_VOICE_BACKEND`. Чтобы заменить основной движок в режиме `auto`, измените выбор внешнего адреса в `voiceBackend.ts`. Компоненты React и `VoiceSession` при этом остаются прежними.
 

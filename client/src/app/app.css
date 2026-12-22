@@ -1,0 +1,43 @@
+.app {
+  width: min(94%, 1120px);
+  margin-inline: auto;
+  padding-bottom: 18px;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: clamp(62px, 12.5vh, 108px);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 24px;
+  letter-spacing: -0.8px;
+  font-weight: 800;
+}
+.brand img {
+  width: 35px;
+}
+#status {
+  text-align: center;
+}
+@media (max-width: 690px) {
+  header {
+    height: 62px;
+  }
+  .brand {
+    font-size: 21px;
+    gap: 5px;
+  }
+  .brand img {
+    width: 30px;
+  }
+}
+@media (max-height: 580px) {
+  .app {
+    padding-bottom: 8px;
+  }
+}

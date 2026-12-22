@@ -19,5 +19,7 @@ export interface Lobby {
   create(name: string): void;
   remove(id: string): void;
   clearError(): void;
+  // The access code for the voice room of a listed group, available only while the lobby is online.
+  // The voice module accepts it as an invitation, although nobody has to be invited to a group.
   voiceToken(id: string): string | undefined;
 }
