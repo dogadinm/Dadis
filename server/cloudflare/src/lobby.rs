@@ -1,7 +1,7 @@
 //! The shared lobby persists the group directory; no media is negotiated here.
-use dadis_core::lobby::{Command, Groups, PROTOCOL};
+use dadis_core::lobby::Groups;
+use dadis_protocol::lobby::{Command, ErrorCode, Event, PROTOCOL, parse};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 use worker::{
     Date, DurableObject, Env, Error, Method, Request, Response, Result, State, Stub, WebSocket,
@@ -23,12 +23,14 @@ struct Window {
     count: u32,
 }
 
-fn reject(ws: &WebSocket, code: &str) -> Result<()> {
-    ws.send(&json!({"type":"error","code":code}))
+fn reject(ws: &WebSocket, code: ErrorCode) -> Result<()> {
+    ws.send(&Event::Error { code })
 }
 
-fn snapshot(groups: &Groups) -> String {
-    json!({"type":"groups", "groups": groups}).to_string()
+fn snapshot(groups: &Groups) -> Result<String> {
+    Ok(serde_json::to_string(&Event::Groups {
+        groups: groups.list().to_vec(),
+    })?)
 }
 
 #[durable_object]
@@ -54,7 +56,7 @@ impl DurableObject for Lobby {
         let WebSocketPair { client, server } = WebSocketPair::new()?;
         self.state.accept_web_socket(&server);
         server.serialize_attachment(Window::default())?;
-        server.send_with_str(snapshot(&groups))?;
+        server.send_with_str(snapshot(&groups)?)?;
         let mut response = Response::from_websocket(client)?;
         response
             .headers_mut()
@@ -76,25 +78,22 @@ impl DurableObject for Lobby {
             window.count = 0;
         }
         if window.count >= 60 {
-            let _ = reject(&ws, "rate_limited");
+            let _ = reject(&ws, ErrorCode::RateLimited);
             return ws.close(Some(1008), Some("rate_limited"));
         }
         window.count += 1;
         ws.serialize_attachment(&window)?;
         let WebSocketIncomingMessage::String(text) = message else {
-            return reject(&ws, "invalid_message");
+            return reject(&ws, ErrorCode::InvalidMessage);
         };
         if text == "ping" {
             return ws.send_with_str("pong");
         }
-        if text.len() > 1024 {
-            return reject(&ws, "invalid_message");
-        }
-        let Ok(command) = serde_json::from_str::<Command>(&text) else {
-            return reject(&ws, "invalid_message");
+        let Some(command) = parse(&text) else {
+            return reject(&ws, ErrorCode::InvalidMessage);
         };
         if self.handle(&ws, command).await.is_err() {
-            return reject(&ws, "server");
+            return reject(&ws, ErrorCode::Server);
         }
         Ok(())
     }
@@ -132,7 +131,7 @@ impl Lobby {
             Err(code) => return reject(ws, code),
         };
         self.state.storage().put("groups", &groups).await?;
-        let message = snapshot(&groups);
+        let message = snapshot(&groups)?;
         for listener in self.state.get_websockets() {
             let _ = listener.send_with_str(&message);
         }

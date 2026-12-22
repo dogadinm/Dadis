@@ -1,0 +1,19 @@
+// Generated from shared/voice-protocol. Do not edit.
+// Run npm --prefix client run protocol after changing the Rust types.
+
+export const VOICE_PROTOCOL = "dadis.v1";
+export const LOBBY_PROTOCOL = "dadis.lobby.v1";
+
+export type Participant = { id: string, name: string, ready: boolean, muted: boolean, };
+
+export type VoiceCommand = { "type": "publish", mid: string, sdp: string, } | { "type": "ready" } | { "type": "mute", muted: boolean, } | { "type": "subscribe", id: string, } | { "type": "answer", sdp: string, };
+
+export type VoiceEvent = { "type": "welcome", id: string, } | { "type": "members", members: Array<Participant>, } | { "type": "published", sdp: string, } | { "type": "offer", id: string, mid: string, sdp: string, } | { "type": "subscribed" } | { "type": "error", code: string, };
+
+export type Group = { id: string, name: string, };
+
+export type LobbyCommand = { "type": "create", name: string, } | { "type": "delete", id: string, };
+
+export type LobbyEvent = { "type": "groups", groups: Array<Group>, } | { "type": "error", code: LobbyErrorCode, };
+
+export type LobbyErrorCode = "invalid_name" | "duplicate" | "limit" | "missing" | "invalid_message" | "rate_limited" | "server";

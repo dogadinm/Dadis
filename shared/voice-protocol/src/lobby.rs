@@ -1,0 +1,98 @@
+//! Messages of the shared, voice-free lobby.
+use serde::{Deserialize, Serialize};
+
+pub const PROTOCOL: &str = "dadis.lobby.v1";
+const MAX_BYTES: usize = 1024;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "LobbyCommand"))]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Command {
+    Create { name: String },
+    Delete { id: String },
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "LobbyEvent"))]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Event {
+    Groups { groups: Vec<Group> },
+    Error { code: ErrorCode },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "LobbyErrorCode"))]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    InvalidName,
+    Duplicate,
+    Limit,
+    Missing,
+    InvalidMessage,
+    RateLimited,
+    Server,
+}
+
+pub fn parse(message: &str) -> Option<Command> {
+    if message.len() > MAX_BYTES {
+        return None;
+    }
+    serde_json::from_str(message).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_known_commands_and_fields_within_the_limit() {
+        let id = "test".to_owned();
+        assert_eq!(
+            parse(r#"{"type":"delete","id":"test"}"#),
+            Some(Command::Delete { id })
+        );
+        for message in [
+            "invalid",
+            r#"{"type":"rename","id":"test"}"#,
+            r#"{"type":"create"}"#,
+            r#"{"type":"create","name":"a","id":"b"}"#,
+        ] {
+            assert_eq!(parse(message), None);
+        }
+        let create = r#"{"type":"create","name":"a"}"#;
+        let at_limit = format!("{create}{}", " ".repeat(MAX_BYTES - create.len()));
+        assert!(parse(&at_limit).is_some());
+        assert_eq!(parse(&format!("{at_limit} ")), None);
+    }
+
+    #[test]
+    fn events_keep_their_wire_format() {
+        let group = Group {
+            id: "1".into(),
+            name: "Друзья".into(),
+        };
+        for (event, wire) in [
+            (
+                Event::Groups {
+                    groups: vec![group],
+                },
+                r#"{"type":"groups","groups":[{"id":"1","name":"Друзья"}]}"#,
+            ),
+            (
+                Event::Error {
+                    code: ErrorCode::InvalidName,
+                },
+                r#"{"type":"error","code":"invalid_name"}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&event).unwrap(), wire);
+        }
+    }
+}

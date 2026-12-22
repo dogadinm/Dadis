@@ -1,9 +1,14 @@
-//! Public room messages shared by the Worker and native Rust clients.
+//! Public messages shared by the Worker, native Rust clients and, through generated types, the TypeScript client.
 use serde::{Deserialize, Serialize};
+
+pub mod lobby;
+#[cfg(test)]
+mod typescript;
 
 pub const PROTOCOL: &str = "dadis.v1";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Participant {
     pub id: String,
     pub name: String,
@@ -12,6 +17,7 @@ pub struct Participant {
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "VoiceEvent"))]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Event {
     Welcome {
@@ -35,6 +41,7 @@ pub enum Event {
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "VoiceCommand"))]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Command {
     Publish { mid: String, sdp: String },

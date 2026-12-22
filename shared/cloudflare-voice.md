@@ -2,7 +2,7 @@
 
 Протокол одинаков для клиента на Tauri, браузера и нативного приложения. [Транспорт рабочего клиента](../client/src/features/voice/engine/dadis/DadisTransport.ts) открывает до двух соединений WebRTC на участника. Для проверки протокола доступен [отдельный тест](../tests/voice/cloudflare.mjs). [Локальный API LiveKit](openapi.yaml) остаётся отдельным.
 
-Типы `Command`, `Event` и `Participant` описаны в библиотеке [dadis-protocol](voice-protocol/src/lib.rs). Она не зависит от Cloudflare и может использоваться в нативных клиентах. Внутренние идентификаторы SFU доступны только серверу.
+Сообщения комнаты и [лобби](voice-protocol/src/lobby.rs) описаны в библиотеке [dadis-protocol](voice-protocol/src/lib.rs). Типы TypeScript для клиента создаются из них в `client/src/shared/protocol.generated.ts`. После изменения типов в Rust выполните `npm.cmd --prefix client run protocol`. Если файл устарел, `cargo test` завершится ошибкой. Библиотека не зависит от Cloudflare и может использоваться в нативных клиентах. Внутренние идентификаторы SFU доступны только серверу.
 
 ## Лобби dadis.lobby.v1
 

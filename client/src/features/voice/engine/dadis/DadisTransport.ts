@@ -1,3 +1,4 @@
+import { VOICE_PROTOCOL } from "../../../../shared/protocol.generated";
 import { isLocalHost } from "../../../../shared/serverUrl";
 import { VoiceError, type VoiceErrorKind } from "../../../../voice";
 import type { RtcTransport, RtcTransportEvents } from "../RtcTransport";
@@ -46,7 +47,7 @@ export class DadisTransport implements RtcTransport {
     try {
       const endpoint = new URL(url);
       if (endpoint.protocol === "ws:" && isLocalHost(endpoint.hostname)) this.rtc ??= { iceServers: [] };
-      const socket = new WebSocket(url, ["dadis.v1", token]);
+      const socket = new WebSocket(url, [VOICE_PROTOCOL, token]);
       this.socket = socket;
       let alive = true;
       socket.onclose = socket.onerror = () => this.fail();

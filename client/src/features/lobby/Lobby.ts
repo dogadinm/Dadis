@@ -1,19 +1,9 @@
-export interface Group {
-  readonly id: string;
-  readonly name: string;
-}
+import type { Group, LobbyErrorCode } from "../../shared/protocol.generated";
 
-export type LobbyError =
-  | "invalid_name"
-  | "duplicate"
-  | "limit"
-  | "missing"
-  | "invalid_message"
-  | "rate_limited"
-  | "server"
-  | "invalid_code"
-  | "connection"
-  | "timeout";
+export type { Group };
+
+// Codes sent by the server plus failures detected by the client itself.
+export type LobbyError = LobbyErrorCode | "invalid_code" | "connection" | "timeout";
 
 export interface LobbySnapshot {
   readonly phase: "offline" | "connecting" | "online" | "reconnecting";

@@ -1,11 +1,26 @@
 import type { Group, Lobby, LobbyError, LobbySnapshot } from "../features/lobby/Lobby";
+import {
+  LOBBY_PROTOCOL,
+  type LobbyCommand,
+  type LobbyErrorCode,
+  type LobbyEvent,
+} from "../shared/protocol.generated";
 import { normalizeServerUrl } from "../shared/serverUrl";
 import { NAME_LIMIT } from "../shared/validation";
 
-const protocol = "dadis.lobby.v1";
 const initialTimeout = 15_000;
 const heartbeat = 25_000;
 const retryDelays = [500, 1500, 4000];
+// The compiler requires this list to match the server's codes exactly.
+const serverErrors: Record<LobbyErrorCode, true> = {
+  invalid_name: true,
+  duplicate: true,
+  limit: true,
+  missing: true,
+  invalid_message: true,
+  rate_limited: true,
+  server: true,
+};
 const offline: LobbySnapshot = { phase: "offline", groups: [], error: null };
 
 function validName(name: string) {
@@ -27,7 +42,9 @@ function isGroup(value: unknown): value is Group {
   );
 }
 
-type LobbyEvent = { type: "groups"; groups: Group[] } | { type: "error"; code: LobbyError };
+function isErrorCode(value: unknown): value is LobbyErrorCode {
+  return typeof value === "string" && Object.hasOwn(serverErrors, value);
+}
 
 function parseEvent(data: unknown): LobbyEvent | undefined {
   if (typeof data !== "string") return;
@@ -43,18 +60,7 @@ function parseEvent(data: unknown): LobbyEvent | undefined {
     if (new Set(groups.map((group) => group.id)).size !== groups.length) return;
     return { type, groups: groups.map(({ id, name }) => ({ id, name })) };
   }
-  if (type === "error") {
-    switch (code) {
-      case "invalid_name":
-      case "duplicate":
-      case "limit":
-      case "missing":
-      case "invalid_message":
-      case "rate_limited":
-      case "server":
-        return { type, code };
-    }
-  }
+  if (type === "error" && isErrorCode(code)) return { type, code };
 }
 
 export class DadisLobby implements Lobby {
@@ -114,21 +120,21 @@ export class DadisLobby implements Lobby {
     if (this.state.phase !== "online") return;
     const value = name.trim();
     if (!validName(value)) return this.update({ ...this.state, error: "invalid_name" });
-    this.send(JSON.stringify({ type: "create", name: value }));
+    this.command({ type: "create", name: value });
   };
 
   remove = (id: string) => {
     if (this.state.phase !== "online") return;
     if (!this.state.groups.some((group) => group.id === id))
       return this.update({ ...this.state, error: "missing" });
-    this.send(JSON.stringify({ type: "delete", id }));
+    this.command({ type: "delete", id });
   };
 
   private open() {
     if (!this.#access || this.socket) return;
     let socket: WebSocket;
     try {
-      socket = new WebSocket(this.#access.url, [protocol, this.#access.token]);
+      socket = new WebSocket(this.#access.url, [LOBBY_PROTOCOL, this.#access.token]);
     } catch {
       // WebSocket constructor errors may contain the secret subprotocol.
       return this.lost("connection");
@@ -163,6 +169,10 @@ export class DadisLobby implements Lobby {
       this.timer = setTimeout(() => this.lost("timeout"), heartbeat);
       this.send("ping");
     }, heartbeat);
+  }
+
+  private command(command: LobbyCommand) {
+    this.send(JSON.stringify(command));
   }
 
   private send(message: string) {

@@ -113,7 +113,7 @@ npm.cmd ci --prefix tests/voice
 | [server](server/) | Rust API, выдача JWT, раздача веб-сборки из `client/dist` |
 | [server/core](server/core/) | Общие правила голосовых комнат и приглашений на Rust |
 | [server/cloudflare](server/cloudflare/) | Облачный сервер на Rust, WebSocket и Realtime SFU |
-| [shared/voice-protocol](shared/voice-protocol/) | Общие типы команд и событий dadis.v1 |
+| [shared/voice-protocol](shared/voice-protocol/) | Общие типы сообщений комнаты dadis.v1 и лобби dadis.lobby.v1 |
 | [shared/openapi.yaml](shared/openapi.yaml) | Контракт HTTP API LiveKit |
 | [infrastructure/livekit](infrastructure/livekit/) | Установка медиасервера |
 | [scripts](scripts/) | Запуск и проверка локальных сервисов |

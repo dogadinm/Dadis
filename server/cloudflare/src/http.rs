@@ -1,5 +1,5 @@
 use dadis_core::{access, lobby};
-use dadis_protocol::PROTOCOL;
+use dadis_protocol::{PROTOCOL, lobby::PROTOCOL as LOBBY_PROTOCOL};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -72,7 +72,7 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .headers()
         .get("Sec-WebSocket-Protocol")?
         .unwrap_or_default();
-    let protocol = if is_lobby { lobby::PROTOCOL } else { PROTOCOL };
+    let protocol = if is_lobby { LOBBY_PROTOCOL } else { PROTOCOL };
     let with_lobby_key = is_lobby
         || protocols
             .split_once(',')

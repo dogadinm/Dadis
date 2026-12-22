@@ -1,30 +1,19 @@
 import { VoiceError } from "../../../../voice";
-import type { RtcMember } from "../RtcTransport";
+import type { Participant, VoiceEvent } from "../../../../shared/protocol.generated";
 
-export interface Member extends RtcMember {
-  readonly ready: boolean;
-}
+export type {
+  Participant as Member,
+  VoiceCommand as Command,
+} from "../../../../shared/protocol.generated";
 
-export type Command =
-  | { type: "publish"; mid: string; sdp: string }
-  | { type: "ready" }
-  | { type: "mute"; muted: boolean }
-  | { type: "subscribe"; id: string }
-  | { type: "answer"; sdp: string };
-
-export type Reply =
-  | { type: "published"; sdp: string }
-  | { type: "offer"; id: string; mid: string; sdp: string }
-  | { type: "subscribed" }
-  | { type: "error"; code: string };
-
-type RoomEvent = Reply | { type: "welcome"; id: string } | { type: "members"; members: Member[] };
+// Everything the server sends in response to a command, unlike its room updates.
+export type Reply = Exclude<VoiceEvent, { type: "welcome" } | { type: "members" }>;
 
 function text(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
-function isMember(value: unknown): value is Member {
+function isMember(value: unknown): value is Participant {
   return (
     !!value &&
     typeof value === "object" &&
@@ -39,7 +28,7 @@ function isMember(value: unknown): value is Member {
   );
 }
 
-export function parseEvent(data: unknown): RoomEvent {
+export function parseEvent(data: unknown): VoiceEvent {
   if (!text(data)) throw new VoiceError("invalidResponse");
   const event: Record<string, unknown> = JSON.parse(data);
   const { type, id, members, mid, sdp, code } = event;
