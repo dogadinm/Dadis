@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { defaultAudio, type SettingsStore } from "../features/settings/SettingsStore";
 import { VoiceError, VoiceSession, type RoomAccessProvider, type VoiceEngine } from "../voice";
+import type { Lobby } from "../features/lobby/Lobby";
 import App from "./App";
 
 beforeEach(() => {
@@ -20,16 +21,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(requiresInvitation?: (server: string) => boolean) {
+function setup(requiresInvitation?: (server: string) => boolean, lobby?: Lobby, name = "Alex") {
   const saved = {
     audio: defaultAudio,
     accent: "lilac" as const,
     server: "https://voice.test",
     room: "lobby",
-    name: "Alex",
+    name,
   };
   const settingsStore = {
     load: () => saved,
+    saveName: vi.fn(),
     saveServer: vi.fn(),
     saveAccent: vi.fn(),
     saveAudio: vi.fn(),
@@ -86,6 +88,8 @@ function setup(requiresInvitation?: (server: string) => boolean) {
       settingsStore={settingsStore}
       createSession={createSession}
       requiresInvitation={requiresInvitation}
+      fixedServer={!!lobby}
+      createLobby={() => lobby}
     />,
   );
   const join = () => fireEvent.click(screen.getByRole("button", { name: "Присоединиться" }));
@@ -106,6 +110,71 @@ function openDialog(button: string | RegExp, field: string) {
   fireEvent.click(screen.getByRole("button", { name: button }));
   return input;
 }
+
+function friendsLobby() {
+  const snapshot = {
+    phase: "online" as const,
+    groups: [{ id: "group-id", name: "Друзья" }],
+    error: null,
+  };
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    clearError: vi.fn(),
+    create: vi.fn(),
+    remove: vi.fn(),
+    voiceToken: () => "test-access",
+  } satisfies Lobby;
+}
+
+it("opens only the pinned lobby, saves a guest name and waits for a group selection", async () => {
+  const lobby = friendsLobby();
+  const { settingsStore, request, createSession, connect, leave, unmount } = setup(
+    () => true,
+    lobby,
+    "",
+  );
+  expect(createSession).toHaveBeenCalledWith("https://default.test");
+  expect(lobby.connect).toHaveBeenCalledWith(expect.stringMatching(/^Гость \d{4}$/), "");
+  expect(settingsStore.saveName).toHaveBeenCalledWith(lobby.connect.mock.calls[0][0]);
+  expect(screen.queryByLabelText("Адрес сервера")).toBeNull();
+  expect(screen.queryByLabelText("Код приглашения")).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+
+  const nickname = openDialog("Настройки", "Никнейм");
+  fireEvent.change(nickname, { target: { value: "  Миша  " } });
+  fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(settingsStore.saveName).toHaveBeenLastCalledWith("Миша"));
+  expect(lobby.connect).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Микрофон при входе в группу" }));
+  fireEvent.click(screen.getByRole("button", { name: "Друзья" }));
+  await screen.findByText("На связи");
+  expect(request).toHaveBeenCalledWith("group-id", "Миша", expect.any(AbortSignal), "test-access");
+  expect(connect).toHaveBeenCalledWith("wss://media.test", "test", { micEnabled: false });
+  expect(settingsStore.saveLastRoom).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Лобби" }));
+  await screen.findByText("Выберите группу для разговора");
+  expect(leave).toHaveBeenCalledOnce();
+  expect(lobby.disconnect).not.toHaveBeenCalled();
+  unmount();
+  expect(lobby.disconnect).toHaveBeenCalledOnce();
+});
+
+it("retains a saved nickname and rejects a blank replacement", async () => {
+  const lobby = friendsLobby();
+  const { settingsStore } = setup(() => true, lobby);
+  expect(lobby.connect).toHaveBeenCalledWith("Alex", "");
+  const nickname = openDialog("Настройки", "Никнейм");
+  expect(nickname.value).toBe("Alex");
+  fireEvent.change(nickname, { target: { value: "   " } });
+  fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("никнейм");
+  expect(settingsStore.saveName).toHaveBeenCalledOnce();
+});
 
 function invitationField() {
   return screen.getByLabelText<HTMLInputElement>("Код приглашения");

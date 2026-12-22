@@ -17,7 +17,7 @@ interface CallPanelProps {
   onAudio: (deafened: boolean) => void;
   onVolumeChange: (id: string, value: number) => void;
   onRetryPlayback: () => void;
-  onSwitch: (target: string, invitation?: string) => void;
+  onSwitch?: (target: string, invitation?: string) => void;
   onLeave: () => void;
 }
 
@@ -99,12 +99,14 @@ export function CallPanel({
             <strong title={call.name}>{call.name}</strong>
           </div>
         </div>
-        <RoomSwitcher
-          room={call.room}
-          disabled={disabled}
-          requiresInvitation={requiresInvitation}
-          onSwitch={onSwitch}
-        />
+        {onSwitch && (
+          <RoomSwitcher
+            room={call.room}
+            disabled={disabled}
+            requiresInvitation={requiresInvitation}
+            onSwitch={onSwitch}
+          />
+        )}
       </div>
     </div>
   );

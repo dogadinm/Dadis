@@ -1,10 +1,14 @@
+use dadis_core::{access, lobby};
 use dadis_protocol::PROTOCOL;
 use serde::Deserialize;
 use serde_json::json;
+use uuid::Uuid;
 use worker::{Context, Date, Env, Method, Request, Response, Result, Url, event};
 
-use crate::media_server;
-use dadis_core::access;
+use crate::{
+    lobby::{group_stub, lobby_stub},
+    media_server,
+};
 
 fn reply(status: u16, message: &str) -> Result<Response> {
     let mut res = Response::from_json(&json!({"status":message,"protocol":PROTOCOL}))?;
@@ -14,7 +18,7 @@ fn reply(status: u16, message: &str) -> Result<Response> {
 
 #[derive(Deserialize)]
 struct Join {
-    room: String,
+    room: Option<String>,
     name: String,
 }
 
@@ -24,7 +28,7 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return reply(405, "method_not_allowed");
     }
     let path = req.path();
-    if !matches!(path.as_str(), "/health" | "/v1/voice") {
+    if !matches!(path.as_str(), "/health" | "/v1/voice" | "/v1/lobby") {
         return reply(404, "not_found");
     }
 
@@ -48,9 +52,14 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let Ok(join) = req.query::<Join>() else {
         return reply(400, "invalid_input");
     };
-    let (Some(room), Some(name)) = (access::field(&join.room, 64), access::field(&join.name, 32))
-    else {
+    let Some(name) = access::field(&join.name, 32) else {
         return reply(400, "invalid_input");
+    };
+    let is_lobby = path == "/v1/lobby";
+    let room = match join.room.as_deref().and_then(|v| access::field(v, 64)) {
+        Some(id) => id,
+        None if is_lobby => "",
+        None => return reply(400, "invalid_input"),
     };
     let ip = req
         .headers()
@@ -63,19 +72,46 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .headers()
         .get("Sec-WebSocket-Protocol")?
         .unwrap_or_default();
-    if !access::allowed(&protocols, room, &key, Date::now().as_millis() / 1000) {
-        return reply(403, "invalid_invite");
-    }
+    let protocol = if is_lobby { lobby::PROTOCOL } else { PROTOCOL };
+    let with_lobby_key = is_lobby
+        || protocols
+            .split_once(',')
+            .is_some_and(|(_, token)| token.trim_start().starts_with("l1."));
 
-    // Only the verified room name selects the object. Never forward the invitation.
-    let rooms = env.durable_object("ROOMS")?;
-    let stub = rooms.id_from_name(room)?.get_stub()?;
+    // Only the verified destination and display name cross the Durable Object boundary.
     let mut url = Url::parse("https://room.internal/")?;
+    let stub = if with_lobby_key {
+        let Ok(code) = env.secret("DADIS_LOBBY_KEY") else {
+            return reply(503, "not_configured");
+        };
+        let code = code.to_string();
+        if !lobby::valid_key(&code) {
+            return reply(503, "not_configured");
+        }
+        if !lobby::allowed(&protocols, protocol, &code) {
+            return reply(403, "invalid_lobby_key");
+        }
+        if is_lobby {
+            lobby_stub(&env)?
+        } else {
+            if !Uuid::try_parse(room).is_ok_and(|id| id.to_string() == room) {
+                return reply(404, "missing");
+            }
+            url.query_pairs_mut().append_pair("group", room);
+            group_stub(&env, room)?
+        }
+    } else {
+        if !access::allowed(&protocols, room, &key, Date::now().as_millis() / 1000) {
+            return reply(403, "invalid_invite");
+        }
+        env.durable_object("ROOMS")?
+            .get_by_name(&format!("direct:{room}"))?
+    };
     url.query_pairs_mut().append_pair("name", name);
     let mut internal = Request::new(url.as_str(), Method::Get)?;
     internal.headers_mut()?.set("Upgrade", "websocket")?;
     internal
         .headers_mut()?
-        .set("Sec-WebSocket-Protocol", PROTOCOL)?;
+        .set("Sec-WebSocket-Protocol", protocol)?;
     stub.fetch_with_request(internal).await
 }

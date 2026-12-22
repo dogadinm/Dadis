@@ -55,6 +55,7 @@ async function relay({ id, operation, data }) {
 }
 
 const key = "a".repeat(64);
+const lobbyCode = "local-lobby-".repeat(2);
 const browser = await chromium.launch({
   channel: process.env.DADIS_BROWSER || "chrome",
   args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required"],
@@ -69,6 +70,7 @@ const mf = new Miniflare(
     },
     bindings: {
       DADIS_INVITE_KEY: key,
+      DADIS_LOBBY_KEY: lobbyCode,
       REALTIME_SFU_APP_ID: "test",
       REALTIME_SFU_APP_SECRET: "test",
     },
@@ -89,7 +91,7 @@ try {
   if (process.argv.includes("--client")) {
     const { testDadisClient } =
       await import("../../../tests/voice/cloudflare-client.mjs");
-    await testDadisClient(browser, await mf.ready, key);
+    await testDadisClient(browser, await mf.ready, lobbyCode);
   } else {
     await testAudio(browser, await mf.ready, key);
   }

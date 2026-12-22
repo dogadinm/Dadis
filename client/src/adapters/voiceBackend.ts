@@ -1,8 +1,10 @@
+import type { Lobby } from "../features/lobby/Lobby";
 import { isLocalHost, normalizeServerUrl } from "../shared/serverUrl";
 import type { CreateVoiceEngine, RoomAccessProvider } from "../voice";
 
 export interface VoiceBackend {
   requiresInvitation: boolean;
+  createLobby?(server: string): Lobby;
   createAccess(server: string): RoomAccessProvider;
   createEngine: CreateVoiceEngine;
 }

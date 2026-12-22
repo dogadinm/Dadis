@@ -2,7 +2,7 @@ import { normalizeServerUrl } from "../shared/serverUrl";
 import { trimJoinValue, validateJoin } from "../shared/validation";
 import { VoiceError, type RoomAccess, type RoomAccessProvider } from "../voice";
 
-// The server checks the signature, room and expiry during the WebSocket handshake.
+// The server validates either group access or a signed direct invitation on upgrade.
 export class DadisVoiceAccess implements RoomAccessProvider {
   private readonly origin: string;
 
@@ -23,7 +23,8 @@ export class DadisVoiceAccess implements RoomAccessProvider {
     if (Array.from(input.room + input.name).some((c) => c.charCodeAt(0) < 32))
       throw new VoiceError("invalidInput");
     const token = invitation?.trim();
-    if (!token || !/^v1\.\d{10}\.[A-Za-z0-9_-]{43}$/.test(token)) throw new VoiceError("accessDenied");
+    if (!token || !/^(?:v1\.\d{10}\.[A-Za-z0-9_-]{43}|l1\.[A-Za-z0-9_-]{16,64})$/.test(token))
+      throw new VoiceError("accessDenied");
 
     const url = new URL("/v1/voice", this.origin);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";

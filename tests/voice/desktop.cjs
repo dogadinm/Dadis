@@ -68,7 +68,7 @@ async function prepare(page, server) {
   });
 }
 
-async function withDesktop(server, test) {
+async function withDesktop(server, test, prepareClient = prepare) {
   if (!existsSync(executable)) throw new Error("Build Dadis.exe first");
   const profile = mkdtempSync(path.join(target, "voice-test-"));
   const app = spawn(executable, [], {
@@ -90,8 +90,8 @@ async function withDesktop(server, test) {
     desktop = await connect(app, profile);
     const context = desktop.contexts()[0];
     const page = context.pages()[0] || await context.waitForEvent("page", { timeout: 15000 });
-    await prepare(page, server);
-    console.log("PASS: Tauri window, server validation and saved settings");
+    await prepareClient(page, server);
+    console.log("PASS: Tauri window and saved settings");
     await test(page);
   } finally {
     await desktop?.close().catch(() => {});

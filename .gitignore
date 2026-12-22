@@ -4,8 +4,10 @@
 # Downloaded tools, including the LiveKit server
 /tools/
 
-# Local secrets
+# Local secrets and the private desktop deployment address
 .env
+/client/worker.txt
+Dadis.exe
 
 # IDE settings
 .vscode/

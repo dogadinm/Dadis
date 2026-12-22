@@ -63,6 +63,13 @@ class Peer extends EventTarget {
   });
   close = vi.fn();
 
+  candidate(type: "host" | "srflx" | "relay") {
+    const current = this.localDescription!;
+    const candidate = "a=candidate:1 1 udp 123 192.0.2.1 5000 typ " + type;
+    this.localDescription = { ...current, sdp: current.sdp + "\r\n" + candidate + "\r\n" };
+    this.dispatchEvent(new Event("icecandidate"));
+  }
+
   change(state: string) {
     this.connectionState = state;
     this.onconnectionstatechange?.();
@@ -265,13 +272,93 @@ describe("DadisTransport", () => {
     expect(events.roster).not.toHaveBeenCalled();
   });
 
-  it("sends the final local description only after ICE gathering completes", async () => {
+  it("publishes the latest SDP when other interfaces stall after STUN succeeds", async () => {
+    await join();
+    initialIce = "gathering";
+    const publishing = transport.replace(audioTrack());
+    await tick();
+    const [tx] = peers;
+    tx.candidate("host");
+    await vi.advanceTimersByTimeAsync(800);
+    expect(socket.commands).toEqual([]);
+    tx.candidate("srflx");
+    await vi.advanceTimersByTimeAsync(499);
+    tx.candidate("host");
+    expect(socket.commands).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(socket.commands).toEqual([{ type: "publish", mid: "0", sdp: tx.localDescription?.sdp }]);
+    tx.change("connecting");
+    socket.emit({ type: "published", sdp: "answer" });
+    await tick();
+    expect(socket.commands).toHaveLength(1);
+    tx.change("connected");
+    await publishing;
+    expect(socket.commands.at(-1)).toEqual({ type: "ready" });
+    tx.iceGatheringState = "complete";
+    tx.dispatchEvent(new Event("icegatheringstatechange"));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(socket.commands).toHaveLength(2);
+    expect(events.disconnected).not.toHaveBeenCalled();
+  });
+
+  it("uses a relay for an answer and detects existing candidates on a reused receiver", async () => {
+    initialIce = "gathering";
+    await join(alex, sam);
+    socket.emit({ type: "offer", id: "a", mid: "1", sdp: "1" });
+    await tick();
+    const [rx] = peers;
+    rx.candidate("relay");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(socket.commands.at(-1)).toEqual({ type: "answer", sdp: rx.localDescription?.sdp });
+    rx.createAnswer.mockResolvedValueOnce({ type: "answer", sdp: rx.localDescription!.sdp! });
+    socket.emit({ type: "subscribed" });
+    await tick();
+    expect(socket.commands.at(-1)).toEqual({ type: "subscribe", id: "b" });
+    socket.emit({ type: "offer", id: "b", mid: "2", sdp: "2" });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(socket.commands.at(-1)).toEqual({ type: "answer", sdp: rx.localDescription?.sdp });
+    expect(peers).toHaveLength(1);
+    socket.emit({ type: "subscribed" });
+    await tick();
+    expect(events.disconnected).not.toHaveBeenCalled();
+  });
+
+  it("cancels the ICE grace period and ignores late candidates after leaving", async () => {
+    initialIce = "gathering";
+    await join();
+    const publishing = transport.replace(audioTrack());
+    await tick();
+    const [tx] = peers;
+    tx.candidate("srflx");
+    transport.close();
+    await expect(publishing).rejects.toMatchObject({ kind: "disconnected" });
+    tx.candidate("relay");
+    expect(vi.getTimerCount()).toBe(0);
+    expect(socket.commands).toEqual([]);
+    expect(events.disconnected).not.toHaveBeenCalled();
+  });
+
+  it("keeps the hard deadline when only host candidates appear and ICE stalls", async () => {
+    initialIce = "gathering";
+    await join();
+    const result = expect(transport.replace(audioTrack())).rejects.toMatchObject({ kind: "iceTimeout" });
+    await tick();
+    peers[0].candidate("host");
+    await vi.advanceTimersByTimeAsync(20_000);
+    await result;
+    expect(socket.commands).toEqual([]);
+    expect(events.disconnected).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("immediately sends the final local description when ICE gathering completes", async () => {
     await join();
     initialIce = "gathering";
     const publishing = transport.replace(audioTrack());
     await tick();
     const [tx] = peers;
     expect(socket.commands).toEqual([]);
+    tx.candidate("srflx");
     tx.localDescription = { type: "offer", sdp: "with-candidates" };
     tx.iceGatheringState = "complete";
     tx.dispatchEvent(new Event("icegatheringstatechange"));

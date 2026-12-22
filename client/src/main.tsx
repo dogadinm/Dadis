@@ -1,13 +1,14 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { BrowserAudioDevices } from "./adapters/BrowserAudioDevices";
 import { BrowserTalkKey } from "./adapters/BrowserTalkKey";
 import { DesktopTalkKey } from "./adapters/DesktopTalkKey";
 import App from "./app/App";
 import { DadisRoomAccessProvider } from "./adapters/DadisRoomAccessProvider";
 import { LocalSettingsStore } from "./adapters/LocalSettingsStore";
-import { defaultServerUrl } from "./adapters/defaultServerUrl";
+import { DadisLobby } from "./adapters/DadisLobby";
+import { defaultServerUrl, pinnedDesktopServer } from "./adapters/defaultServerUrl";
 import { LiveKitEngine } from "./features/voice/engine/LiveKitEngine";
 import { DadisVoiceAccess } from "./adapters/DadisVoiceAccess";
 import { voiceBackendSelector } from "./adapters/voiceBackend";
@@ -16,17 +17,24 @@ import { DadisTransport } from "./features/voice/engine/dadis/DadisTransport";
 import { VoiceSession } from "./voice";
 import "./styles.css";
 import "./features/settings/audio.css";
+import "./features/lobby/lobby.css";
 
 const devices = new BrowserAudioDevices();
 const shortcut =
   isTauri() && navigator.userAgent.includes("Windows") ? new DesktopTalkKey() : new BrowserTalkKey();
-const defaultServer = defaultServerUrl();
+const pinned = pinnedDesktopServer();
+const defaultServer = defaultServerUrl(pinned ? await invoke<string>("worker_url") : undefined);
 const settingsStore = new LocalSettingsStore(defaultServer);
 
+// Load the desktop credential through local IPC only for the pinned server.
+const code = pinned
+  ? await invoke<string>("lobby_key", { server: defaultServer }).catch(() => "")
+  : undefined;
 const selectBackend = voiceBackendSelector(
   {
     cloudflare: {
       requiresInvitation: true,
+      createLobby: (server) => new DadisLobby(server, server === defaultServer ? code : undefined),
       createAccess: (server) => new DadisVoiceAccess(server),
       createEngine: (events) => new RtcVoiceEngine(events, (callbacks) => new DadisTransport(callbacks)),
     },
@@ -36,8 +44,12 @@ const selectBackend = voiceBackendSelector(
       createEngine: (events) => new LiveKitEngine(events),
     },
   },
-  import.meta.env.VITE_DADIS_VOICE_BACKEND,
+  pinned ? "cloudflare" : import.meta.env.VITE_DADIS_VOICE_BACKEND,
 );
+
+function createLobby(server: string) {
+  return selectBackend(server).createLobby?.(server);
+}
 
 function createSession(server: string) {
   const { createAccess, createEngine } = selectBackend(server);
@@ -52,6 +64,8 @@ createRoot(document.getElementById("root")!).render(
       defaultServer={defaultServer}
       settingsStore={settingsStore}
       createSession={createSession}
+      createLobby={createLobby}
+      fixedServer={pinned}
       requiresInvitation={(server) => selectBackend(server).requiresInvitation}
     />
   </StrictMode>,

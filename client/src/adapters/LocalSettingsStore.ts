@@ -81,9 +81,13 @@ export class LocalSettingsStore implements SettingsStore {
     save(keys.server, normalizeServerUrl(server));
   }
 
+  saveName(name: string) {
+    save(keys.name, trimJoinValue(name));
+  }
+
   saveLastRoom(room: string, name: string) {
     save(keys.room, trimJoinValue(room));
-    save(keys.name, trimJoinValue(name));
+    this.saveName(name);
   }
 
   private loadServer() {

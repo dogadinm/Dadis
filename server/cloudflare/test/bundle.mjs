@@ -10,5 +10,8 @@ export const workerBundle = {
       .map((name) => ({ type: "CompiledWasm", path: dir + "/" + name })),
   ],
   compatibilityDate: "2026-06-01",
-  durableObjects: { ROOMS: { className: "VoiceRoom", useSQLite: true } },
+  durableObjects: {
+    ROOMS: { className: "VoiceRoom", useSQLite: true },
+    LOBBY: { className: "Lobby", useSQLite: true },
+  },
 };

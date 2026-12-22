@@ -18,7 +18,6 @@ use windows_sys::Win32::UI::{
 pub fn install(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder
         .manage(TalkKey::default())
-        .invoke_handler(tauri::generate_handler![listen_talk_key, stop_talk_key])
         .on_page_load(|view, payload| {
             if matches!(payload.event(), PageLoadEvent::Started) {
                 view.state::<TalkKey>().stop(None);
@@ -46,7 +45,7 @@ enum Request {
 }
 
 #[derive(Default)]
-struct TalkKey(OnceLock<Sender<Request>>);
+pub(crate) struct TalkKey(OnceLock<Sender<Request>>);
 
 impl TalkKey {
     fn stop(&self, id: Option<u32>) {
@@ -57,7 +56,7 @@ impl TalkKey {
 }
 
 #[tauri::command]
-fn listen_talk_key(
+pub(crate) fn listen_talk_key(
     state: State<'_, TalkKey>,
     key: String,
     events: Channel<Option<bool>>,
@@ -77,7 +76,7 @@ fn listen_talk_key(
 }
 
 #[tauri::command]
-fn stop_talk_key(state: State<'_, TalkKey>, id: u32) {
+pub(crate) fn stop_talk_key(state: State<'_, TalkKey>, id: u32) {
     state.stop(Some(id));
 }
 

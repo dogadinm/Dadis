@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { Lobby } from "../features/lobby/Lobby";
+import { LobbyView } from "../features/lobby/LobbyView";
 import { CallPanel } from "../features/rooms/CallPanel";
 import { JoinForm } from "../features/rooms/JoinForm";
 import { ServerSettings } from "../features/settings/ServerSettings";
@@ -8,7 +10,12 @@ import { useVoiceSession } from "../features/voice/hooks/useVoiceSession";
 import { isMicEnabled, type VoiceSession } from "../voice";
 import { errorMessage } from "./voiceMessages";
 
+const noLobby = () => undefined;
+const noSubscription = () => noLobby;
+
 interface AppProps {
+  createLobby?: (server: string) => Lobby | undefined;
+  fixedServer?: boolean;
   devices: AudioDevices;
   shortcut: TalkShortcut;
   defaultServer: string;
@@ -19,6 +26,8 @@ interface AppProps {
 
 export default function App({
   defaultServer,
+  fixedServer = false,
+  createLobby,
   settingsStore,
   createSession,
   requiresInvitation,
@@ -26,18 +35,33 @@ export default function App({
   shortcut,
 }: AppProps) {
   const [settings, setSettings] = useState(() => {
-    const saved = settingsStore.load();
+    const saved = { ...settingsStore.load() };
+    if (fixedServer) {
+      saved.server = defaultServer;
+      if (!saved.name.trim() || Array.from(saved.name).length > 32 || /\p{Cc}/u.test(saved.name))
+        saved.name = "Гость " + (1000 + Math.floor(Math.random() * 9000));
+    }
     if (devices.supportsOutput) return saved;
     return { ...saved, audio: { ...saved.audio, outputId: "" } };
   });
   const { server, name, room, accent, audio } = settings;
+  const lobby = useMemo(() => createLobby?.(server), [createLobby, server]);
+  const lobbyState = useSyncExternalStore(
+    lobby?.subscribe ?? noSubscription,
+    lobby?.getSnapshot ?? noLobby,
+  );
+  useEffect(() => {
+    if (fixedServer || lobbyState?.phase === "online") settingsStore.saveName?.(name);
+  }, [lobbyState?.phase, name, settingsStore, fixedServer]);
+
   const needsInvitation = requiresInvitation?.(server) ?? false;
   const { inputId, outputId, mode, talkKey } = audio;
   const pushToTalk = mode === "ptt";
   const voiceThresholdDb = mode === "voice" ? audio.thresholdDb : undefined;
   const [session, setSession] = useState(() => createSession(server));
   const [startMic, setStartMic] = useState(true);
-  const { call, phase, busy, error } = useVoiceSession(session);
+  const voice = useVoiceSession(session);
+  const { call, phase, busy, error } = voice;
   const onHold = useCallback(
     (held: boolean) => {
       void session.setTalking(held);
@@ -55,7 +79,9 @@ export default function App({
     [session],
   );
 
-  async function changeSettings(address: string, color: Accent, next: AudioSettings) {
+  async function changeSettings(address: string, color: Accent, next: AudioSettings, nickname?: string) {
+    if (address !== server && (fixedServer || (lobby && lobby.getSnapshot().phase !== "offline")))
+      return false;
     const state = session.getSnapshot();
     if (state.phase === "connected" && !state.busy) {
       // Switching modes must never leave the old open mic transmitting.
@@ -85,6 +111,7 @@ export default function App({
     setSettings((current) => ({
       ...current,
       audio: next,
+      name: nickname ?? current.name,
       accent: color,
       server: state.phase === "disconnected" ? address : server,
     }));
@@ -98,12 +125,12 @@ export default function App({
 
   async function join(target: string, user: string, micEnabled: boolean, invitation?: string) {
     const joined = await session.join(target, user, {
-      ...(needsInvitation && invitation && { invitation }),
+      ...(invitation && { invitation }),
       micEnabled: !pushToTalk && micEnabled,
       voiceThresholdDb,
       devices: inputId || outputId ? { inputId, outputId } : undefined,
     });
-    if (!joined) return;
+    if (!joined || lobby) return;
     const active = session.getSnapshot().call;
     if (active) {
       settingsStore.saveLastRoom(active.room, active.name);
@@ -123,6 +150,26 @@ export default function App({
     await join(target, call.name, micOn, invitation);
   }
 
+  const groupName = lobbyState?.groups.find((group) => group.id === call?.room)?.name;
+  const panel = call && (
+    <CallPanel
+      requiresInvitation={needsInvitation}
+      talk={pushToTalk ? { keyCode: talkKey, shortcut, onHold } : undefined}
+      call={lobby ? { ...call, room: groupName ?? "Группа" } : call}
+      busy={busy}
+      reconnecting={phase === "reconnecting"}
+      onMic={(enabled) => session.setMicEnabled(enabled)}
+      onAudio={(deafened) => session.setDeafened(deafened)}
+      onVolumeChange={(id, value) => session.setUserVolume(id, value)}
+      onRetryPlayback={() => session.retryPlayback()}
+      onSwitch={lobby ? undefined : switchRoom}
+      onLeave={() => {
+        if (lobby) setStartMic(micOn);
+        void session.leave();
+      }}
+    />
+  );
+
   return (
     <div className="app" data-accent={accent}>
       <header>
@@ -133,56 +180,64 @@ export default function App({
         <ServerSettings
           server={server}
           defaultServer={defaultServer}
+          fixedServer={fixedServer}
+          nickname={fixedServer || lobbyState?.phase === "online" ? name : undefined}
+          inCall={!!call}
           accent={accent}
           audio={audio}
           devices={devices}
           globalKey={shortcut.global}
           micOn={micOn}
           disabled={busy || (phase !== "disconnected" && phase !== "connected")}
-          locked={phase !== "disconnected"}
+          locked={phase !== "disconnected" || (!!lobbyState && lobbyState.phase !== "offline")}
           onSave={changeSettings}
         />
       </header>
       <main>
-        {call ? (
-          <CallPanel
-            requiresInvitation={needsInvitation}
-            talk={pushToTalk ? { keyCode: talkKey, shortcut, onHold } : undefined}
-            call={call}
-            busy={busy}
-            reconnecting={phase === "reconnecting"}
-            onMic={(enabled) => session.setMicEnabled(enabled)}
-            onAudio={(deafened) => session.setDeafened(deafened)}
-            onVolumeChange={(id, value) => session.setUserVolume(id, value)}
-            onRetryPlayback={() => session.retryPlayback()}
-            onSwitch={switchRoom}
-            onLeave={() => session.leave()}
-          />
-        ) : (
-          <JoinForm
+        {lobby && lobbyState ? (
+          <LobbyView
+            automatic={fixedServer}
             key={server}
-            requiresInvitation={needsInvitation}
+            lobby={lobby}
+            state={lobbyState}
+            session={session}
+            voice={voice}
             name={name}
-            room={room}
-            joining={phase === "connecting"}
-            leaving={phase === "disconnecting"}
-            voiceMode={mode === "voice"}
+            onNameChange={(name) => edit({ name })}
+            startMic={startMic}
+            onStartMic={setStartMic}
             talkKey={pushToTalk ? talkKey : undefined}
-            micOn={!pushToTalk && startMic}
-            onMic={() => {
-              setStartMic(!startMic);
-              session.clearError();
-            }}
-            onNameChange={(value) => edit({ name: value })}
-            onRoomChange={(value) => edit({ room: value })}
-            onInvitationChange={() => session.clearError()}
-            onJoin={(invitation) => join(room, name, startMic, invitation)}
-            onCancel={() => session.leave()}
-          />
+            onJoin={(id, mic, token) => join(id, name, mic, token)}
+          >
+            {panel}
+          </LobbyView>
+        ) : (
+          (panel ?? (
+            <JoinForm
+              key={server}
+              requiresInvitation={needsInvitation}
+              name={name}
+              room={room}
+              joining={phase === "connecting"}
+              leaving={phase === "disconnecting"}
+              voiceMode={mode === "voice"}
+              talkKey={pushToTalk ? talkKey : undefined}
+              micOn={!pushToTalk && startMic}
+              onMic={() => {
+                setStartMic(!startMic);
+                session.clearError();
+              }}
+              onNameChange={(value) => edit({ name: value })}
+              onRoomChange={(value) => edit({ room: value })}
+              onInvitationChange={() => session.clearError()}
+              onJoin={(invitation) => join(room, name, startMic, invitation)}
+              onCancel={() => session.leave()}
+            />
+          ))
         )}
         {error && (
           <p role="alert" id="status" className="error">
-            {errorMessage(error, needsInvitation)}
+            {errorMessage(error, needsInvitation && !lobby)}
           </p>
         )}
       </main>

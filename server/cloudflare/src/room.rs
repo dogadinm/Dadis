@@ -1,5 +1,5 @@
 //! One Durable Object owns the WebSockets of one authorized room.
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 use dadis_core::media::{MediaServer, Publication, Subscription};
@@ -8,11 +8,11 @@ use dadis_protocol::{Command, Event, PROTOCOL, parse};
 use serde::Deserialize;
 use uuid::Uuid;
 use worker::{
-    Date, DurableObject, Env, Error, Request, Response, Result, State, WebSocket,
+    Date, DurableObject, Env, Error, Method, Request, Response, Result, State, WebSocket,
     WebSocketIncomingMessage, WebSocketPair, WebSocketRequestResponsePair, durable_object,
 };
 
-use crate::media_server;
+use crate::{lobby::lobby_stub, media_server};
 
 fn reject(ws: &WebSocket, code: &str) -> Result<()> {
     ws.send(&Event::Error {
@@ -29,6 +29,7 @@ pub struct VoiceRoom {
     state: State,
     env: Env,
     busy: RefCell<HashSet<String>>,
+    retired: Cell<bool>,
 }
 
 impl DurableObject for VoiceRoom {
@@ -40,6 +41,7 @@ impl DurableObject for VoiceRoom {
             state,
             env,
             busy: RefCell::default(),
+            retired: Cell::new(false),
         }
     }
 
@@ -47,8 +49,22 @@ impl DurableObject for VoiceRoom {
         #[derive(Deserialize)]
         struct Guest {
             name: String,
+            group: Option<String>,
+        }
+        if req.method() == Method::Delete {
+            return self.retire();
         }
         let guest = req.query::<Guest>()?;
+        if let Some(id) = guest.group {
+            let lookup = lobby_stub(&self.env)?
+                .fetch_with_str(&format!("https://lobby.internal/groups/{id}"))
+                .await?;
+            // A deletion can arrive while a successful directory lookup is in flight.
+            // After hibernation the directory is authoritative, so no tombstone is needed.
+            if self.retired.get() || lookup.status_code() != 204 {
+                return Response::error("missing", 404);
+            }
+        }
         let member = Member::new(
             Uuid::new_v4().to_string(),
             guest.name,
@@ -124,6 +140,28 @@ impl DurableObject for VoiceRoom {
 }
 
 impl VoiceRoom {
+    fn retire(&self) -> Result<Response> {
+        self.retired.set(true);
+        // Detach every member before starting any asynchronous SFU cleanup.
+        let mut departed = Vec::new();
+        for ws in self.state.get_websockets() {
+            if let Some(member) = ws.deserialize_attachment::<Member>()? {
+                ws.serialize_attachment(Option::<Member>::None)?;
+                departed.push(member);
+            }
+            let _ = ws.close(Some(4004), Some("group_deleted"));
+        }
+        let env = self.env.clone();
+        self.state.wait_until(async move {
+            for member in departed {
+                if Self::close_tracks(&env, member).await.is_err() {
+                    worker::console_warn!("Group cleanup incomplete");
+                }
+            }
+        });
+        Ok(Response::empty()?.with_status(204))
+    }
+
     fn members(&self) -> Result<Vec<Member>> {
         self.state
             .get_websockets()
@@ -223,7 +261,11 @@ impl VoiceRoom {
         };
         ws.serialize_attachment(Option::<Member>::None)?;
         self.broadcast()?;
-        let sfu = media_server(&self.env)?;
+        Self::close_tracks(&self.env, member).await
+    }
+
+    async fn close_tracks(env: &Env, member: Member) -> Result<()> {
+        let sfu = media_server(env)?;
         for tracks in member.into_tracks() {
             if sfu.close(&tracks.session, &tracks.mids).await.is_err() {
                 worker::console_warn!("SFU cleanup incomplete");

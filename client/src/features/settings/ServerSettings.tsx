@@ -8,6 +8,9 @@ import { defaultAudio, type AudioSettings, type Accent } from "./SettingsStore";
 interface ServerSettingsProps {
   server: string;
   defaultServer: string;
+  fixedServer?: boolean;
+  nickname?: string;
+  inCall?: boolean;
   accent: Accent;
   locked: boolean;
   audio: AudioSettings;
@@ -15,7 +18,7 @@ interface ServerSettingsProps {
   globalKey: boolean;
   micOn: boolean;
   disabled: boolean;
-  onSave: (value: string, accent: Accent, audio: AudioSettings) => Promise<boolean>;
+  onSave: (value: string, accent: Accent, audio: AudioSettings, nickname?: string) => Promise<boolean>;
 }
 
 const colors = { lilac: "Сирень", mint: "Мята", sky: "Небо" } as const;
@@ -29,6 +32,9 @@ const addressErrors: Record<ServerUrlErrorKind, string> = {
 export function ServerSettings({
   server,
   defaultServer,
+  fixedServer,
+  nickname,
+  inCall,
   accent,
   locked,
   audio,
@@ -40,6 +46,7 @@ export function ServerSettings({
 }: ServerSettingsProps) {
   const modal = useRef<HTMLDialogElement>(null);
   const [address, setAddress] = useState(server);
+  const [user, setUser] = useState(nickname ?? "");
   const [color, setColor] = useState(accent);
   const [error, setError] = useState("");
 
@@ -56,7 +63,16 @@ export function ServerSettings({
     if (sound) setPreviewId((id) => id + 1);
     try {
       const normalized = locked ? server : normalizeServerUrl(address);
-      if (await onSave(normalized, color, draft)) {
+      const nextName = nickname === undefined ? undefined : user.trim();
+      if (
+        nextName !== undefined &&
+        (!nextName || Array.from(nextName).length > 32 || /\p{Cc}/u.test(nextName))
+      ) {
+        setSound(false);
+        setError("Введите никнейм длиной от 1 до 32 символов.");
+        return;
+      }
+      if (await onSave(normalized, color, draft, nextName)) {
         modal.current?.close();
       } else {
         setError("Не удалось применить настройки звука. Проверьте устройства и подключение к комнате.");
@@ -85,12 +101,13 @@ export function ServerSettings({
           setSound(false);
           setDraft(audio);
           setAddress(server);
+          setUser(nickname ?? "");
           setColor(accent);
           setError("");
           modal.current?.showModal();
         }}
       >
-        <span>{server.replace(/^https?:\/\//, "")}</span>
+        <span>{fixedServer ? "Настройки" : server.replace(/^https?:\/\//, "")}</span>
         <Settings size={19} />
       </button>
       <dialog
@@ -138,22 +155,45 @@ export function ServerSettings({
             />
           ) : (
             <>
-              <label htmlFor="server-url">Адрес сервера</label>
-              <input
-                id="server-url"
-                className="field"
-                inputMode="url"
-                required
-                spellCheck={false}
-                disabled={locked}
-                autoComplete="off"
-                value={address}
-                onChange={(e) => {
-                  setAddress(e.target.value);
-                  setError("");
-                }}
-              />
-              {locked && <p className="help">Адрес можно изменить после выхода из звонка.</p>}
+              {nickname !== undefined && (
+                <div className="nickname-setting">
+                  <label htmlFor="nickname">Никнейм</label>
+                  <input
+                    id="nickname"
+                    autoComplete="off"
+                    className="field"
+                    placeholder="Как вас называть?"
+                    value={user}
+                    onChange={(event) => {
+                      setError("");
+                      setUser(event.target.value);
+                    }}
+                  />
+                  {inCall && (
+                    <p className="help">Друзья увидят новый ник при следующем входе в группу.</p>
+                  )}
+                </div>
+              )}
+              {!fixedServer && (
+                <>
+                  <label htmlFor="server-url">Адрес сервера</label>
+                  <input
+                    id="server-url"
+                    className="field"
+                    inputMode="url"
+                    required
+                    spellCheck={false}
+                    disabled={locked}
+                    autoComplete="off"
+                    value={address}
+                    onChange={(e) => {
+                      setAddress(e.target.value);
+                      setError("");
+                    }}
+                  />
+                  {locked && <p className="help">Для смены адреса выйдите из звонка и лобби.</p>}
+                </>
+              )}
 
               <fieldset>
                 <legend>Цвет интерфейса</legend>

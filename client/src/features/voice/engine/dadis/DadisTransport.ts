@@ -1,10 +1,12 @@
 import { isLocalHost } from "../../../../shared/serverUrl";
-import { VoiceError } from "../../../../voice";
+import { VoiceError, type VoiceErrorKind } from "../../../../voice";
 import type { RtcTransport, RtcTransportEvents } from "../RtcTransport";
 import { parseEvent, type Command, type Member, type Reply } from "./protocol";
 
 const defaultRtc: RTCConfiguration = { iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] };
 const timeoutMs = 20_000;
+const iceGraceMs = 500;
+const mappedOrRelayCandidate = /^a=candidate:.* typ (?:srflx|relay)\b/m;
 
 export class DadisTransport implements RtcTransport {
   private socket?: WebSocket;
@@ -142,9 +144,12 @@ export class DadisTransport implements RtcTransport {
   }
 
   // The WebRTC APIs cannot abort an SDP operation. Only continue a live attempt.
-  private async step<T>(perform: () => Promise<T>): Promise<T> {
+  private async step<T>(
+    perform: () => Promise<T>,
+    timeoutKind: VoiceErrorKind = "connection",
+  ): Promise<T> {
     if (this.closed) throw new VoiceError("disconnected");
-    const timeout = setTimeout(() => this.fail(), timeoutMs);
+    const timeout = setTimeout(() => this.fail(new VoiceError(timeoutKind)), timeoutMs);
     try {
       const value = await Promise.race([
         new Promise<never>((_, reject) => {
@@ -286,19 +291,15 @@ export class DadisTransport implements RtcTransport {
     return peer;
   }
 
-  private connected(peer: RTCPeerConnection) {
-    return this.waitForState(peer, "connectionstatechange", () => peer.connectionState === "connected");
-  }
-
-  private async waitForState(peer: RTCPeerConnection, event: string, ready: () => boolean) {
-    if (ready()) return;
+  private async connected(peer: RTCPeerConnection) {
+    if (peer.connectionState === "connected") return;
     const listeners = new AbortController();
     const listen = () =>
       new Promise<void>((resolve) => {
         const check = () => {
-          if (ready()) resolve();
+          if (peer.connectionState === "connected") resolve();
         };
-        peer.addEventListener(event, check, { signal: listeners.signal });
+        peer.addEventListener("connectionstatechange", check, { signal: listeners.signal });
       });
     try {
       await this.step(listen);
@@ -307,14 +308,38 @@ export class DadisTransport implements RtcTransport {
     }
   }
 
+  private async gatherIce(peer: RTCPeerConnection) {
+    if (peer.iceGatheringState === "complete") return;
+    const listeners = new AbortController();
+    let grace: ReturnType<typeof setTimeout> | undefined;
+    const listen = () =>
+      new Promise<void>((resolve) => {
+        const check = () => {
+          if (peer.iceGatheringState === "complete") return resolve();
+          // WebView2 may keep probing other interfaces long after STUN succeeds.
+          // Only start the grace period once the SDP we can send includes a candidate.
+          if (grace === undefined && mappedOrRelayCandidate.test(peer.localDescription?.sdp ?? "")) {
+            grace = setTimeout(resolve, iceGraceMs);
+          }
+        };
+        peer.addEventListener("icegatheringstatechange", check, { signal: listeners.signal });
+        peer.addEventListener("icecandidate", check, { signal: listeners.signal });
+        // A reused receiver may already have candidates and emit no new events.
+        check();
+      });
+    try {
+      await this.step(listen, "iceTimeout");
+    } finally {
+      clearTimeout(grace);
+      listeners.abort();
+    }
+  }
+
   private async localSdp(peer: RTCPeerConnection, description: RTCSessionDescriptionInit) {
     await this.step(() => peer.setLocalDescription(description));
-    await this.waitForState(
-      peer,
-      "icegatheringstatechange",
-      () => peer.iceGatheringState === "complete",
-    );
-    if (!peer.localDescription?.sdp) throw new VoiceError("connection");
-    return peer.localDescription.sdp;
+    await this.gatherIce(peer);
+    const sdp = peer.localDescription?.sdp;
+    if (!sdp) throw new VoiceError("connection");
+    return sdp;
   }
 }

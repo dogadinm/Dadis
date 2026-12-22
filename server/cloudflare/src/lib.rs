@@ -2,6 +2,7 @@
 #![cfg(target_arch = "wasm32")]
 
 mod http;
+mod lobby;
 mod room;
 mod sfu;
 

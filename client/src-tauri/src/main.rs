@@ -9,6 +9,19 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
+#[tauri::command]
+fn worker_url() -> &'static str {
+    include_str!(concat!(env!("OUT_DIR"), "/worker-url"))
+}
+
+#[tauri::command]
+fn lobby_key(server: String) -> &'static str {
+    if server != worker_url() {
+        return "";
+    }
+    include_str!(concat!(env!("OUT_DIR"), "/lobby-key"))
+}
+
 fn restore(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -20,7 +33,14 @@ fn restore(app: &AppHandle) {
 fn main() {
     let builder = tauri::Builder::default();
     #[cfg(windows)]
-    let builder = talk_key::install(builder);
+    let builder = talk_key::install(builder).invoke_handler(tauri::generate_handler![
+        worker_url,
+        lobby_key,
+        talk_key::listen_talk_key,
+        talk_key::stop_talk_key
+    ]);
+    #[cfg(not(windows))]
+    let builder = builder.invoke_handler(tauri::generate_handler![worker_url, lobby_key]);
     builder
         .setup(|app| {
             // Use an isolated WebView2 profile for end-to-end tests when configured.
