@@ -15,6 +15,6 @@ mod websocket;
 /// The only place that names a concrete media server.
 fn media_server(
     env: &worker::Env,
-) -> worker::Result<impl dadis_core::media::MediaServer<Error = worker::Error>> {
+) -> worker::Result<impl dadis_core::media::MediaServer<Error = sfu::SfuError>> {
     sfu::RealtimeSfu::new(env).map(diagnostics::Observed)
 }

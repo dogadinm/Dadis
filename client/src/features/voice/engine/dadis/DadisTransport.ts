@@ -12,6 +12,7 @@ import { parseEvent, type Reply } from "./voiceProtocol";
 
 const defaultRtc: RTCConfiguration = { iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] };
 const timeoutMs = 20_000;
+const retrySubscriptionMs = 5_000;
 
 export class DadisTransport implements RtcTransport {
   private socket?: WebSocket;
@@ -33,6 +34,7 @@ export class DadisTransport implements RtcTransport {
   private readonly subscriptions = new Set<string>();
   private readonly sources = new Map<string, string>();
   private readonly tracks = new Map<string, MediaStreamTrack>();
+  private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly peerTimeouts = new Map<RTCPeerConnection, ReturnType<typeof setTimeout>>();
 
   constructor(
@@ -121,6 +123,7 @@ export class DadisTransport implements RtcTransport {
     this.reply = undefined;
     clearInterval(this.heartbeat);
     for (const timeout of this.peerTimeouts.values()) clearTimeout(timeout);
+    for (const retry of this.retries.values()) clearTimeout(retry);
     if (this.socket) {
       this.socket.onclose = this.socket.onmessage = null;
       this.socket.close();
@@ -185,7 +188,7 @@ export class DadisTransport implements RtcTransport {
 
   private receive(data: unknown) {
     const event = parseEvent(data);
-    // A participant leaving before the subscription is normal.
+    // A participant leaving before the subscription is normal, and the subscription is retried.
     if (event.type === "error" && event.code !== "unavailable")
       this.monitor?.failed("server replied " + event.code);
     if (event.type === "welcome" && !this.localId) {
@@ -227,6 +230,7 @@ export class DadisTransport implements RtcTransport {
     for (const id of this.subscriptions) {
       if (ready.has(id)) continue;
       this.subscriptions.delete(id);
+      clearTimeout(this.retries.get(id));
       this.tracks.get(id)?.stop();
       this.tracks.delete(id);
     }
@@ -236,10 +240,14 @@ export class DadisTransport implements RtcTransport {
     for (const id of ready) {
       if (this.subscriptions.has(id)) continue;
       this.subscriptions.add(id);
-      void this.enqueue(() => {
-        if (this.subscriptions.has(id)) return this.subscribe(id);
-      });
+      this.requestAudio(id);
     }
+  }
+
+  private requestAudio(id: string) {
+    void this.enqueue(() => {
+      if (this.subscriptions.has(id)) return this.subscribe(id);
+    });
   }
 
   private async publish(track: MediaStreamTrack) {
@@ -268,7 +276,15 @@ export class DadisTransport implements RtcTransport {
   private async subscribe(id: string) {
     this.stage = "subscribe";
     const offer = await this.request({ type: "subscribe", id });
-    if (offer.type === "error" && offer.code === "unavailable") return;
+    if (offer.type === "error" && offer.code === "unavailable") {
+      // The participant is leaving, lost the connection or the media server failed for a moment.
+      if (this.subscriptions.has(id))
+        this.retries.set(
+          id,
+          setTimeout(() => this.requestAudio(id), retrySubscriptionMs),
+        );
+      return;
+    }
     if (offer.type !== "offer" || offer.id !== id) throw new VoiceError("invalidResponse");
 
     const rx = (this.rx ??= this.createReceiver());

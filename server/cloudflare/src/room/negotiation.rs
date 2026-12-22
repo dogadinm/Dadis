@@ -6,7 +6,7 @@ use dadis_protocol::voice::{Command, Event};
 use worker::{Result, WebSocket};
 
 use super::{VoiceRoom, reject};
-use crate::{media_server, websocket::is_open};
+use crate::{media_server, sfu::SfuError, websocket::is_open};
 
 impl VoiceRoom {
     pub(super) async fn handle(
@@ -34,7 +34,7 @@ impl VoiceRoom {
                 let Publication { session, answer } = sfu.publish(&mid, &sdp).await?;
                 // Re-read after every await. The socket may have left or consumed more quota.
                 let Some(mut current) = current(ws)? else {
-                    return sfu.close(&session, &[mid]).await;
+                    return Ok(sfu.close(&session, &[mid]).await?);
                 };
                 current.published(session, mid);
                 ws.serialize_attachment(&current)?;
@@ -45,13 +45,24 @@ impl VoiceRoom {
                 publisher,
                 receiver,
             } => {
+                let result = sfu.subscribe(receiver.as_deref(), &publisher).await;
                 let Subscription {
                     session,
                     mid,
                     offer: sdp,
-                } = sfu.subscribe(receiver.as_deref(), &publisher).await?;
+                } = match result {
+                    Ok(subscription) => subscription,
+                    // The receiving session may now wait for an answer to a lost offer.
+                    // Only fresh connections are safe.
+                    Err(error @ SfuError::Unknown(_)) if receiver.is_some() => {
+                        return Err(error.into());
+                    }
+                    // The publisher may have vanished without closing the connection. Broken audio
+                    // of one participant must not end the call of another. The cause is logged.
+                    Err(_) => return reject(ws, "unavailable"),
+                };
                 let Some(mut current) = current(ws)? else {
-                    return sfu.close(&session, &[mid]).await;
+                    return Ok(sfu.close(&session, &[mid]).await?);
                 };
                 if !current.subscribed(&source, &session, &mid, &self.members()?) {
                     sfu.close(&session, &[mid]).await?;

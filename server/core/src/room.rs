@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::limits;
 
+/// Clients ping every 25 seconds. A hidden window may do so only once a minute,
+/// so allow two missed pings before treating the connection as lost.
+const SILENCE_LIMIT_MS: u64 = 150_000;
+
 #[derive(Serialize, Deserialize)]
 pub struct Member {
     public: Participant,
@@ -74,6 +78,13 @@ impl Member {
 
     pub fn allow_message(&mut self, now_ms: u64) -> bool {
         limits::allow_message(&mut self.window_ms, &mut self.count, now_ms)
+    }
+
+    /// Whether the connection vanished without closing. `window_ms` starts at the time of
+    /// joining and follows later messages. Pings are answered elsewhere and passed in here.
+    pub fn is_silent(&self, last_ping_ms: Option<u64>, now_ms: u64) -> bool {
+        let last_seen = self.window_ms.max(last_ping_ms.unwrap_or(0));
+        now_ms.saturating_sub(last_seen) > SILENCE_LIMIT_MS
     }
 
     // Only subscription needs a roster. Caller provides the other members of this room.
@@ -204,6 +215,19 @@ mod tests {
         assert!(!a.allow_message(10_099));
         assert!(member("b").allow_message(10_099));
         assert!(a.allow_message(10_100));
+    }
+
+    #[test]
+    fn a_member_is_silent_without_recent_pings_or_messages() {
+        let mut member = member("a");
+        assert!(!member.is_silent(None, 150_100));
+        assert!(member.is_silent(None, 150_101));
+        assert!(!member.is_silent(Some(100_000), 250_000));
+        assert!(member.is_silent(Some(100_000), 250_001));
+        assert!(member.allow_message(200_000));
+        assert!(!member.is_silent(Some(100_000), 350_000));
+        // A clock that moved back must not disconnect anyone.
+        assert!(!member.is_silent(None, 0));
     }
 
     #[test]

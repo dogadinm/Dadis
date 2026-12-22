@@ -11,7 +11,13 @@ const pass = invite("friends", key, expires);
 
 function server(
   t,
-  { fail = false, configured = true, limit = 30, delaySubscription } = {},
+  {
+    fail = false,
+    configured = true,
+    limit = 30,
+    delaySubscription,
+    goneTrack = () => undefined,
+  } = {},
 ) {
   const calls = [];
   const logs = [];
@@ -43,6 +49,8 @@ function server(
             });
           const remote = data.tracks[0].location === "remote";
           if (remote && delaySubscription) await delaySubscription;
+          const gone = remote && goneTrack(data.tracks[0].sessionId);
+          if (gone) return gone;
           // Each receiving session adds one media section per subscription.
           const count = calls.filter((call) => call.path === path).length;
           const mid = remote ? String(count - 1) : data.tracks[0].mid;
@@ -305,6 +313,50 @@ test("publisher departure while subscribing invalidates the late SFU offer", asy
     pending.resolve();
   }
   // An offer for a departed member would leave the receiver mid-negotiation.
+  assert.equal((await listener.next("error")).code, "media_error");
+});
+
+test("a participant whose audio is gone does not end the call of others", async (t) => {
+  const failures = [
+    () => Response.json({ tracks: [{ errorCode: "not_found_track_error" }] }),
+    () => Response.json({ errorCode: "session_error" }, { status: 410 }),
+  ];
+  for (const failure of failures) {
+    const { connect } = server(t, {
+      goneTrack: (session) => session === "private-1" && failure(),
+    });
+    const ghost = await publisher(connect);
+    const friend = await publisher(connect);
+    const listener = await client(await connect());
+    listener.send({ type: "subscribe", id: ghost.id });
+    assert.equal((await listener.next("error")).code, "unavailable");
+    listener.send({ type: "subscribe", id: friend.id });
+    assert.equal((await listener.next("offer")).id, friend.id);
+    listener.send({ type: "answer", sdp: audioSdp });
+    await listener.next("subscribed");
+    // The receiving session must survive a later failure as well.
+    listener.send({ type: "subscribe", id: ghost.id });
+    assert.equal((await listener.next("error")).code, "unavailable");
+    assert.equal(listener.ws.readyState, WebSocket.OPEN);
+  }
+});
+
+test("a lost SFU reply forces fresh connections only for a session in use", async (t) => {
+  const { connect } = server(t, {
+    goneTrack: (session) =>
+      session === "private-1" && new Response("broken", { status: 200 }),
+  });
+  const lost = await publisher(connect);
+  const friend = await publisher(connect);
+  const listener = await client(await connect());
+  // The first receiving session is discarded, so another attempt starts clean.
+  listener.send({ type: "subscribe", id: lost.id });
+  assert.equal((await listener.next("error")).code, "unavailable");
+  listener.send({ type: "subscribe", id: friend.id });
+  await listener.next("offer");
+  listener.send({ type: "answer", sdp: audioSdp });
+  await listener.next("subscribed");
+  listener.send({ type: "subscribe", id: lost.id });
   assert.equal((await listener.next("error")).code, "media_error");
 });
 

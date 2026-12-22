@@ -249,6 +249,40 @@ describe("DadisTransport", () => {
     expect(events.disconnected).not.toHaveBeenCalled();
   });
 
+  it("asks again for unavailable audio while the participant stays in the room", async () => {
+    await join(alex);
+    socket.emit({ type: "error", code: "unavailable" });
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(socket.commands).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(socket.commands).toEqual([
+      { type: "subscribe", id: "a" },
+      { type: "subscribe", id: "a" },
+    ]);
+    socket.emit({ type: "offer", id: "a", mid: "0", sdp: "0" });
+    await tick();
+    socket.emit({ type: "subscribed" });
+    await tick();
+    expect(events.track).toHaveBeenCalledWith("a", expect.anything());
+
+    socket.roster(alex, sam);
+    await tick();
+    socket.emit({ type: "error", code: "unavailable" });
+    await tick();
+    socket.roster(alex);
+    const sent = socket.commands.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(socket.commands).toHaveLength(sent);
+
+    socket.roster(alex, sam);
+    await tick();
+    socket.emit({ type: "error", code: "unavailable" });
+    await tick();
+    transport.close();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(events.disconnected).not.toHaveBeenCalled();
+  });
+
   it("cancels a pending SDP operation and all queued work on leave", async () => {
     let finish!: () => void;
     await join(alex);

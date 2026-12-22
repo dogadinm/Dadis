@@ -2,6 +2,7 @@
 //! This file covers joining and leaving; `negotiation` handles the commands in between.
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::time::Duration;
 
 use dadis_core::media::MediaServer;
 use dadis_core::room::Member;
@@ -19,6 +20,8 @@ use crate::{
 };
 
 mod negotiation;
+
+const SILENCE_CHECK: Duration = Duration::from_secs(60);
 
 fn reject(ws: &WebSocket, code: &str) -> Result<()> {
     ws.send(&Event::Error {
@@ -63,6 +66,7 @@ impl DurableObject for VoiceRoom {
                 return Response::error("missing", 404);
             }
         }
+        self.remove_silent()?;
         let member = Member::new(
             Uuid::new_v4().to_string(),
             guest.name,
@@ -74,7 +78,19 @@ impl DurableObject for VoiceRoom {
         })?;
         self.broadcast()?;
         diagnostics::joined(&member.participant().id, self.members()?.len());
+        if let Err(error) = self.state.storage().set_alarm(SILENCE_CHECK).await {
+            // The call works without the check, and the next member to join repeats it.
+            diagnostics::failed("silence_check", None, &error);
+        }
         Ok(response)
+    }
+
+    async fn alarm(&self) -> Result<Response> {
+        self.remove_silent()?;
+        if !self.members()?.is_empty() {
+            self.state.storage().set_alarm(SILENCE_CHECK).await?;
+        }
+        Response::empty()
     }
 
     async fn websocket_message(
@@ -167,6 +183,33 @@ impl VoiceRoom {
         Self::close_tracks(&self.env, member).await
     }
 
+    /// A lost network does not close the WebSocket. Remove members who stopped sending pings,
+    /// otherwise they stay in the room and others keep asking for their audio.
+    fn remove_silent(&self) -> Result<()> {
+        let now = Date::now().as_millis();
+        let mut departed = Vec::new();
+        for ws in self.state.get_websockets() {
+            let Some(member) = ws.deserialize_attachment::<Member>()? else {
+                continue;
+            };
+            if member.is_silent(websocket::last_ping(&self.state, &ws), now) {
+                ws.serialize_attachment(Option::<Member>::None)?;
+                let _ = ws.close(Some(4008), Some("timeout"));
+                departed.push(member);
+            }
+        }
+        if departed.is_empty() {
+            return Ok(());
+        }
+        self.broadcast()?;
+        let remaining = self.members()?.len();
+        for member in &departed {
+            diagnostics::left(&member.participant().id, "timeout", remaining);
+        }
+        self.close_tracks_later(departed);
+        Ok(())
+    }
+
     /// The group was deleted: disconnect everyone and refuse new members.
     fn retire(&self) -> Result<Response> {
         self.retired.set(true);
@@ -180,15 +223,20 @@ impl VoiceRoom {
             let _ = ws.close(Some(4004), Some("group_deleted"));
         }
         diagnostics::group_closed(departed.len());
+        self.close_tracks_later(departed);
+        Ok(Response::empty()?.with_status(204))
+    }
+
+    /// The SFU can take seconds to answer for a lost session. Do not make anyone wait for it.
+    fn close_tracks_later(&self, departed: Vec<Member>) {
         let env = self.env.clone();
         self.state.wait_until(async move {
             for member in departed {
                 if let Err(error) = Self::close_tracks(&env, member).await {
-                    diagnostics::failed("group_cleanup", None, &error);
+                    diagnostics::failed("cleanup", None, &error);
                 }
             }
         });
-        Ok(Response::empty()?.with_status(204))
     }
 
     async fn close_tracks(env: &Env, member: Member) -> Result<()> {

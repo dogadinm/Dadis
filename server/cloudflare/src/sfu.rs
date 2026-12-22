@@ -1,9 +1,11 @@
 //! Server-side signaling for one microphone and one receiving peer connection per participant.
 
+use std::fmt;
+
 use dadis_core::media::{MediaServer, Publication, Subscription};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use worker::{Env, Fetch, Method, Request, RequestInit, RequestRedirect, Result};
+use worker::{Env, Error, Fetch, Method, Request, RequestInit, RequestRedirect};
 
 const APP_ID: &str = "REALTIME_SFU_APP_ID";
 const APP_SECRET: &str = "REALTIME_SFU_APP_SECRET";
@@ -11,6 +13,40 @@ const APP_SECRET: &str = "REALTIME_SFU_APP_SECRET";
 pub struct RealtimeSfu {
     endpoint: String,
     secret: String,
+}
+
+type Result<T> = std::result::Result<T, SfuError>;
+
+pub enum SfuError {
+    /// The SFU answered with a refusal, so the session is as it was before the request.
+    Refused(String),
+    /// There was no usable answer. The SFU may still have changed the session.
+    Unknown(String),
+}
+
+impl fmt::Display for SfuError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (Self::Refused(text) | Self::Unknown(text)) = self;
+        f.write_str(text)
+    }
+}
+
+impl From<&str> for SfuError {
+    fn from(text: &str) -> Self {
+        Self::Unknown(text.to_owned())
+    }
+}
+
+impl From<Error> for SfuError {
+    fn from(error: Error) -> Self {
+        Self::Unknown(error.to_string())
+    }
+}
+
+impl From<SfuError> for Error {
+    fn from(error: SfuError) -> Self {
+        error.to_string().into()
+    }
 }
 
 #[derive(Deserialize)]
@@ -45,7 +81,8 @@ impl Reply {
             .as_deref()
             .or_else(|| tracks.find_map(|track| track.error_code.as_deref()));
         if let Some(code) = code {
-            return Err(format!("SFU rejected operation: {}", safe_code(code)).into());
+            let text = format!("SFU rejected operation: {}", safe_code(code));
+            return Err(SfuError::Refused(text));
         }
         Ok(self)
     }
@@ -63,7 +100,7 @@ impl Reply {
     }
 }
 
-fn binding(env: &Env, key: &str) -> Result<String> {
+fn binding(env: &Env, key: &str) -> worker::Result<String> {
     Ok(env.secret(key).or_else(|_| env.var(key))?.to_string())
 }
 
@@ -84,7 +121,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 impl RealtimeSfu {
-    pub fn new(env: &Env) -> Result<Self> {
+    pub fn new(env: &Env) -> worker::Result<Self> {
         let app = binding(env, APP_ID)?;
         let secret = binding(env, APP_SECRET)?;
         if app.len() > 128
@@ -121,7 +158,12 @@ impl RealtimeSfu {
             let reply = response.json::<Reply>().await.ok();
             let code = reply.and_then(|reply| reply.error_code);
             let code = safe_code(code.as_deref().unwrap_or("unknown"));
-            return Err(format!("SFU HTTP {status}: {code}").into());
+            let text = format!("SFU HTTP {status}: {code}");
+            return Err(if (400..500).contains(&status) {
+                SfuError::Refused(text)
+            } else {
+                SfuError::Unknown(text)
+            });
         }
         response
             .json::<Reply>()
@@ -140,7 +182,7 @@ impl RealtimeSfu {
 }
 
 impl MediaServer for RealtimeSfu {
-    type Error = worker::Error;
+    type Error = SfuError;
 
     async fn publish(&self, mid: &str, sdp: &str) -> Result<Publication> {
         let session = self.create().await?;
