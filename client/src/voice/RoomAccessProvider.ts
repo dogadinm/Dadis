@@ -8,5 +8,5 @@ export interface RoomAccess {
 }
 
 export interface RoomAccessProvider {
-  request(room: string, name: string, signal: AbortSignal): Promise<RoomAccess>;
+  request(room: string, name: string, signal: AbortSignal, invitation?: string): Promise<RoomAccess>;
 }

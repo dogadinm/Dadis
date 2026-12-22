@@ -1,4 +1,4 @@
 [workspace]
 resolver = "3"
-members = ["server", "client/src-tauri"]
+members = ["server", "server/core", "server/cloudflare", "shared/voice-protocol", "client/src-tauri"]
 default-members = ["server"]

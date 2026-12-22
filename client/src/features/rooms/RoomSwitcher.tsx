@@ -6,16 +6,19 @@ import night from "../../shared/art/night.svg";
 interface RoomSwitcherProps {
   room: string;
   disabled: boolean;
-  onSwitch: (target: string) => void;
+  requiresInvitation: boolean;
+  onSwitch: (target: string, invitation?: string) => void;
 }
 
-export function RoomSwitcher({ room, disabled, onSwitch }: RoomSwitcherProps) {
+export function RoomSwitcher({ room, disabled, requiresInvitation, onSwitch }: RoomSwitcherProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState("");
+  const [invitation, setInvitation] = useState("");
+  const code = requiresInvitation ? trimJoinValue(invitation) : undefined;
   const target = trimJoinValue(draft);
   const same = target === room;
   const tooLong = Array.from(target).length > ROOM_LIMIT;
-  const canSwitch = !!target && !same && !tooLong && !disabled;
+  const canSwitch = !!target && !same && !tooLong && !disabled && (!requiresInvitation || !!code);
 
   return (
     <>
@@ -36,13 +39,13 @@ export function RoomSwitcher({ room, disabled, onSwitch }: RoomSwitcherProps) {
         </span>
         <ArrowRightLeft size={18} />
       </button>
-      <dialog ref={dialog} aria-labelledby="switch-title">
+      <dialog ref={dialog} aria-labelledby="switch-title" onClose={() => setInvitation("")}>
         <form
           onSubmit={(event) => {
             event.preventDefault();
             if (!canSwitch) return;
             dialog.current?.close();
-            onSwitch(target);
+            onSwitch(target, code);
           }}
         >
           <div className="dialog-heading">
@@ -64,8 +67,26 @@ export function RoomSwitcher({ room, disabled, onSwitch }: RoomSwitcherProps) {
             required
             autoComplete="off"
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              if (trimJoinValue(e.target.value) !== target) setInvitation("");
+              setDraft(e.target.value);
+            }}
           />
+          {requiresInvitation && (
+            <label className="switch-invitation">
+              Код приглашения
+              <input
+                id="next-invitation"
+                className="field"
+                type="password"
+                required
+                placeholder="Вставьте код для новой комнаты"
+                autoComplete="off"
+                value={invitation}
+                onChange={(e) => setInvitation(e.target.value)}
+              />
+            </label>
+          )}
           <p className="help" role="status">
             {same
               ? "Вы уже в этой комнате."

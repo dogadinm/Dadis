@@ -1,5 +1,9 @@
-import type { AudioProcessorOptions, Track, TrackProcessor } from "livekit-client";
 import workletUrl from "./voiceGate.worklet.ts?worker&url";
+
+interface VoiceInput {
+  audioContext: AudioContext;
+  track: MediaStreamTrack;
+}
 
 interface Graph {
   source: MediaStreamAudioSourceNode;
@@ -17,9 +21,9 @@ function dispose({ source, gate, output }: Graph) {
   output.stream.getTracks().forEach((track) => track.stop());
 }
 
-// LiveKit owns the raw input and AudioContext. This processor only owns its
+// The caller owns the raw input and AudioContext. This processor only owns its
 // generated stream and graph. The raw microphone never connects to speakers.
-export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioProcessorOptions> {
+export class VoiceProcessor {
   readonly name = "dadis-voice-gate";
   processedTrack?: MediaStreamTrack;
   private graph?: Graph;
@@ -69,7 +73,7 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
     this.onChange();
   }
 
-  async init({ audioContext, track }: AudioProcessorOptions) {
+  async init({ audioContext, track }: VoiceInput) {
     const revision = ++this.revision;
     await audioContext.audioWorklet.addModule(workletUrl);
     if (this.revision !== revision) throw new Error("Audio setup cancelled");
@@ -114,7 +118,7 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
     }
   }
 
-  async restart(options: AudioProcessorOptions) {
+  async restart(options: VoiceInput) {
     // Retain a stopped output reference during restart. LiveKit falls back to
     // raw audio when processedTrack is undefined, even after a failed restart.
     this.releaseGraph();

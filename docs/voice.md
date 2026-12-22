@@ -2,7 +2,36 @@
 
 [Публичный API](../client/src/voice/index.ts) управляет одной активной комнатой. Ядро написано на TypeScript и использует стандартные `AbortController` и `AbortSignal`. Его можно встроить в другое TypeScript-приложение через исходники. Отдельного npm-пакета пока нет.
 
+## Выбор движка
+
+[В точке сборки приложения](../client/src/main.tsx) регистрируется пара `createAccess` и `createEngine` вместе с признаком `requiresInvitation`. [Выбор подключения](../client/src/adapters/voiceBackend.ts) выполняется по адресу, который сохранил пользователь. В режиме `auto` для `localhost` и `127.0.0.1` выбирается `livekit`, для внешних адресов HTTPS — `cloudflare`. Переход на другой сервер возможен после выхода из звонка.
+
+Для проверки конкретной реализации при сборке задайте `VITE_DADIS_VOICE_BACKEND=cloudflare` или `livekit`. Это нужно, например, для локального эмулятора Worker или внешнего сервера LiveKit со старым API Dadis. Выбор действует на всю сборку. Для обычной сборки оставьте переменную пустой. Публичный адрес сервера по умолчанию задаёт `VITE_DADIS_SERVER_URL`.
+
 ## Подключение без React
+
+Пример облачного клиента с обработкой звука Dadis. Адрес и приглашение поступают от пользователя.
+
+```ts
+import { VoiceSession } from "./voice";
+import { DadisVoiceAccess } from "./adapters/DadisVoiceAccess";
+import { RtcVoiceEngine } from "./features/voice/engine/RtcVoiceEngine";
+import { DadisTransport } from "./features/voice/engine/dadis/DadisTransport";
+
+export function createCall(server: string) {
+  const session = new VoiceSession({
+    access: new DadisVoiceAccess(server),
+    createEngine: events => new RtcVoiceEngine(events, callbacks => new DadisTransport(callbacks)),
+  });
+  return {
+    session,
+    join: (room: string, name: string, invitation: string) =>
+      session.join(room, name, { micEnabled: false, invitation }),
+  };
+}
+```
+
+### Локальный звонок через LiveKit
 
 Пример рассчитан на модуль внутри `client/src`. Браузерный движок LiveKit использует DOM и может запросить доступ к микрофону при входе. Вызывайте `join` по действию пользователя.
 
@@ -38,6 +67,7 @@ export async function close() {
 | Действие | Поведение |
 | --- | --- |
 | `join(room, name)` | Возвращает `true` при успешном входе. При ошибке, отмене или повторном запросе во время активной попытки возвращает `false`. Для перехода сначала дождитесь `leave()`. |
+| `join(room, name, { micEnabled, invitation })` | Поле `invitation` в `VoiceSessionJoinOptions` передаётся адаптеру доступа. В `VoiceJoinOptions` движка и состоянии интерфейса звонка его нет. |
 | `join(room, name, { micEnabled: false })` | Вход без захвата микрофона. Для начала передачи вызовите `setMicEnabled(true)`. Без опций микрофон включается при входе. |
 | `join(room, name, { micEnabled, devices })` | В `AudioRoute` передайте `inputId` и `outputId`. Пустые строки обозначают системные устройства. При выключенном микрофоне выбор входа применяется при первом захвате. |
 | `join(room, name, { micEnabled, voiceThresholdDb })` | Включает активацию по уровню сигнала перед первой публикацией. При `micEnabled: false` откладывает захват до явного включения. Если движок не поддерживает активацию, вход завершается ошибкой `activation`. |
@@ -65,7 +95,11 @@ export async function close() {
 
 ## Как заменить часть реализации
 
-- **Доступ к комнате.** Реализуйте [RoomAccessProvider](../client/src/voice/RoomAccessProvider.ts). Метод `request` получает комнату, имя и сигнал отмены. Верните нормализованные `room`, `name`, а также адрес и токен. Учитывайте сигнал при запросах. Ядро передаёт реквизиты подключения только движку.
+Если свой сервер сохраняет протокол `dadis.v1`, оставьте клиент как есть и реализуйте на Rust [MediaServer](../server/core/src/media.rs). Для другого протокола с теми же дорожками WebRTC реализуйте [RtcTransport](../client/src/features/voice/engine/RtcTransport.ts). Транспорт отвечает за соединение, события состава, получение дорожек, публикацию микрофона и сигнал выключения. Он сообщает об обрыве, закрывает свои входящие дорожки и соединения. Захват микрофона, порог активации, воспроизведение и повторные попытки остаются в [RtcVoiceEngine](../client/src/features/voice/engine/RtcVoiceEngine.ts).
+
+Для полностью своего движка добавьте запись в `main.tsx` с нужными фабриками и выберите её по имени в `VITE_DADIS_VOICE_BACKEND`. Чтобы заменить основной движок в режиме `auto`, измените выбор внешнего адреса в `voiceBackend.ts`. Компоненты React и `VoiceSession` при этом остаются прежними.
+
+- **Доступ к комнате.** Реализуйте [RoomAccessProvider](../client/src/voice/RoomAccessProvider.ts). Метод `request` получает комнату, имя, сигнал отмены и необязательный четвёртый аргумент `invitation`. Верните нормализованные `room`, `name`, а также адрес и токен. Учитывайте сигнал при запросах. Ядро передаёт реквизиты подключения только движку.
 - **Голосовой движок.** Реализуйте [VoiceEngine](../client/src/voice/VoiceEngine.ts). Фабрика должна создавать новый движок после каждого успешного запроса доступа. Учитывайте `options.micEnabled` в `join(url, token, options)` до запроса микрофона. При выключенной опции входящий звук должен работать без местной аудиодорожки. При входе передайте начальное состояние в `onChange` до завершения `join`. Далее публикуйте новые снимки при изменениях. При окончательном обрыве освободите ресурсы и вызовите `onDisconnected`. При вызове `leave` остановите в том числе дорожки, полученные после отмены.
 - **Настройки.** Реализуйте [SettingsStore](../client/src/features/settings/SettingsStore.ts) и передайте его в `App`. В Dadis имя и комната сохраняются после успешного входа. Приложение без сохранения настроек может использовать одно ядро.
 - **Интерфейс.** В React хук `useVoiceSession` подписывает компонент-владелец и вызывает `leave` при размонтировании. Дочерним компонентам передавайте данные и обработчики. Для другого интерфейса используйте `subscribe` и `getSnapshot` напрямую.

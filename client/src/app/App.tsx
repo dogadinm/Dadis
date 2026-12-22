@@ -14,12 +14,14 @@ interface AppProps {
   defaultServer: string;
   settingsStore: SettingsStore;
   createSession: (server: string) => VoiceSession;
+  requiresInvitation?: (server: string) => boolean;
 }
 
 export default function App({
   defaultServer,
   settingsStore,
   createSession,
+  requiresInvitation,
   devices,
   shortcut,
 }: AppProps) {
@@ -29,6 +31,7 @@ export default function App({
     return { ...saved, audio: { ...saved.audio, outputId: "" } };
   });
   const { server, name, room, accent, audio } = settings;
+  const needsInvitation = requiresInvitation?.(server) ?? false;
   const { inputId, outputId, mode, talkKey } = audio;
   const pushToTalk = mode === "ptt";
   const voiceThresholdDb = mode === "voice" ? audio.thresholdDb : undefined;
@@ -93,8 +96,9 @@ export default function App({
     setSettings({ ...settings, ...fields });
   }
 
-  async function join(target: string, user: string, micEnabled: boolean) {
+  async function join(target: string, user: string, micEnabled: boolean, invitation?: string) {
     const joined = await session.join(target, user, {
+      ...(needsInvitation && invitation && { invitation }),
       micEnabled: !pushToTalk && micEnabled,
       voiceThresholdDb,
       devices: inputId || outputId ? { inputId, outputId } : undefined,
@@ -107,7 +111,7 @@ export default function App({
     }
   }
 
-  async function switchRoom(target: string) {
+  async function switchRoom(target: string, invitation?: string) {
     if (!call || phase !== "connected" || busy || switching.current) return;
     switching.current = true;
     setStartMic(micOn);
@@ -116,7 +120,7 @@ export default function App({
     switching.current = false;
     if (session.getSnapshot().error) return;
     setSettings((current) => ({ ...current, room: target }));
-    await join(target, call.name, micOn);
+    await join(target, call.name, micOn, invitation);
   }
 
   return (
@@ -142,6 +146,7 @@ export default function App({
       <main>
         {call ? (
           <CallPanel
+            requiresInvitation={needsInvitation}
             talk={pushToTalk ? { keyCode: talkKey, shortcut, onHold } : undefined}
             call={call}
             busy={busy}
@@ -155,6 +160,8 @@ export default function App({
           />
         ) : (
           <JoinForm
+            key={server}
+            requiresInvitation={needsInvitation}
             name={name}
             room={room}
             joining={phase === "connecting"}
@@ -168,13 +175,14 @@ export default function App({
             }}
             onNameChange={(value) => edit({ name: value })}
             onRoomChange={(value) => edit({ room: value })}
-            onJoin={() => join(room, name, startMic)}
+            onInvitationChange={() => session.clearError()}
+            onJoin={(invitation) => join(room, name, startMic, invitation)}
             onCancel={() => session.leave()}
           />
         )}
         {error && (
           <p role="alert" id="status" className="error">
-            {errorMessage(error)}
+            {errorMessage(error, needsInvitation)}
           </p>
         )}
       </main>

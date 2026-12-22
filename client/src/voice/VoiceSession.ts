@@ -8,6 +8,10 @@ import type {
 } from "./VoiceEngine";
 import { VoiceError } from "./VoiceError";
 
+export interface VoiceSessionJoinOptions extends VoiceJoinOptions {
+  readonly invitation?: string;
+}
+
 export interface VoiceSessionOptions {
   createEngine: CreateVoiceEngine;
   access: RoomAccessProvider;
@@ -67,7 +71,9 @@ export class VoiceSession {
   async join(
     room: string,
     name: string,
-    { micEnabled, devices, voiceThresholdDb }: VoiceJoinOptions = { micEnabled: true },
+    { micEnabled, devices, voiceThresholdDb, invitation }: VoiceSessionJoinOptions = {
+      micEnabled: true,
+    },
   ): Promise<boolean> {
     if (this.current) return false;
     const options = {
@@ -82,7 +88,11 @@ export class VoiceSession {
 
     try {
       signal.throwIfAborted();
-      const access = await this.options.access.request(room, name, signal);
+      const { access: provider } = this.options;
+      const access =
+        invitation === undefined
+          ? await provider.request(room, name, signal)
+          : await provider.request(room, name, signal, invitation);
       signal.throwIfAborted();
 
       const engine = this.createEngine(attempt, access.room, access.name);

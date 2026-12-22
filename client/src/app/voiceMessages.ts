@@ -19,8 +19,16 @@ const messages: Record<VoiceErrorKind, string> = {
   control: "Не удалось выполнить действие. Повторите попытку.",
 };
 
-export function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown, requiresInvitation = false): string {
   if (!(error instanceof VoiceError)) return messages.connection;
+
+  // A failed WebSocket handshake exposes no HTTP status to a browser.
+  if (requiresInvitation && error.kind === "connection") {
+    return "Не удалось подключиться. Проверьте адрес сервера, название комнаты и срок действия приглашения.";
+  }
+  if (requiresInvitation && error.kind === "accessDenied") {
+    return "Проверьте код приглашения для этой комнаты.";
+  }
 
   // Both media capture and playback can fail with NotAllowedError.
   if (error.kind === "microphone" && error.cause instanceof Error) {

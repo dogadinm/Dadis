@@ -10,18 +10,20 @@ import { isMicEnabled, type VoiceCall } from "../../voice";
 interface CallPanelProps {
   talk?: TalkBinding;
   call: VoiceCall;
+  requiresInvitation: boolean;
   busy: boolean;
   reconnecting: boolean;
   onMic: (enabled: boolean) => void;
   onAudio: (deafened: boolean) => void;
   onVolumeChange: (id: string, value: number) => void;
   onRetryPlayback: () => void;
-  onSwitch: (target: string) => void;
+  onSwitch: (target: string, invitation?: string) => void;
   onLeave: () => void;
 }
 
 export function CallPanel({
   call,
+  requiresInvitation,
   talk,
   busy,
   reconnecting,
@@ -97,7 +99,12 @@ export function CallPanel({
             <strong title={call.name}>{call.name}</strong>
           </div>
         </div>
-        <RoomSwitcher room={call.room} disabled={disabled} onSwitch={onSwitch} />
+        <RoomSwitcher
+          room={call.room}
+          disabled={disabled}
+          requiresInvitation={requiresInvitation}
+          onSwitch={onSwitch}
+        />
       </div>
     </div>
   );

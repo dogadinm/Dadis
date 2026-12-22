@@ -17,3 +17,8 @@ it("uses the page origin in a deployed web client", () => {
   vi.stubGlobal("window", { location: { origin: "https://voice.example.org" } });
   expect(defaultServerUrl()).toBe("https://voice.example.org");
 });
+
+it("uses the configured Worker origin in a desktop build", () => {
+  vi.stubEnv("VITE_DADIS_SERVER_URL", "https://voice.example.org/");
+  expect(defaultServerUrl()).toBe("https://voice.example.org");
+});

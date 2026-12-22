@@ -1,4 +1,3 @@
-import type { AudioProcessorOptions } from "livekit-client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { VoiceProcessor } from "./VoiceProcessor";
 
@@ -29,7 +28,7 @@ function graph() {
     createMediaStreamDestination: vi.fn(() => output),
     close: vi.fn(),
   };
-  const options = { audioContext: context, track } as unknown as AudioProcessorOptions;
+  const options = { audioContext: context, track } as unknown as Parameters<VoiceProcessor["init"]>[0];
   return { options, track, processed, source, port, gate, output, context, addModule };
 }
 
@@ -184,7 +183,7 @@ it("stops the generated track if the worklet constructor throws", async () => {
   expect(track.stop).not.toHaveBeenCalled();
 });
 
-it("disposes an invalid output without adopting or stopping the SDK input", async () => {
+it("disposes an invalid output without adopting or stopping the caller's input", async () => {
   const { processor, options, processed, port, track, context } = setup();
   processed.readyState = "ended";
   await expect(processor.init(options)).rejects.toThrow();

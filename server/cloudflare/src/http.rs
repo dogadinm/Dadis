@@ -1,0 +1,81 @@
+use dadis_protocol::PROTOCOL;
+use serde::Deserialize;
+use serde_json::json;
+use worker::{Context, Date, Env, Method, Request, Response, Result, Url, event};
+
+use crate::media_server;
+use dadis_core::access;
+
+fn reply(status: u16, message: &str) -> Result<Response> {
+    let mut res = Response::from_json(&json!({"status":message,"protocol":PROTOCOL}))?;
+    res.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(res.with_status(status))
+}
+
+#[derive(Deserialize)]
+struct Join {
+    room: String,
+    name: String,
+}
+
+#[event(fetch)]
+pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    if req.method() != Method::Get {
+        return reply(405, "method_not_allowed");
+    }
+    let path = req.path();
+    if !matches!(path.as_str(), "/health" | "/v1/voice") {
+        return reply(404, "not_found");
+    }
+
+    let Ok(key) = env.secret("DADIS_INVITE_KEY") else {
+        return reply(503, "not_configured");
+    };
+    let key = key.to_string();
+    if !access::valid_key(&key) || media_server(&env).is_err() {
+        return reply(503, "not_configured");
+    }
+    if path == "/health" {
+        return reply(200, "ok");
+    }
+    if !req
+        .headers()
+        .get("Upgrade")?
+        .is_some_and(|s| s.eq_ignore_ascii_case("websocket"))
+    {
+        return reply(426, "websocket_required");
+    }
+    let Ok(join) = req.query::<Join>() else {
+        return reply(400, "invalid_input");
+    };
+    let (Some(room), Some(name)) = (access::field(&join.room, 64), access::field(&join.name, 32))
+    else {
+        return reply(400, "invalid_input");
+    };
+    let ip = req
+        .headers()
+        .get("CF-Connecting-IP")?
+        .unwrap_or_else(|| "local".to_owned());
+    if !env.rate_limiter("JOIN_LIMIT")?.limit(ip).await?.success {
+        return reply(429, "rate_limited");
+    }
+    let protocols = req
+        .headers()
+        .get("Sec-WebSocket-Protocol")?
+        .unwrap_or_default();
+    if !access::allowed(&protocols, room, &key, Date::now().as_millis() / 1000) {
+        return reply(403, "invalid_invite");
+    }
+
+    // Only the verified room name selects the object. Never forward the invitation.
+    let rooms = env.durable_object("ROOMS")?;
+    let stub = rooms.id_from_name(room)?.get_stub()?;
+    let mut url = Url::parse("https://room.internal/")?;
+    url.query_pairs_mut().append_pair("name", name);
+    let mut internal = Request::new(url.as_str(), Method::Get)?;
+    internal.headers_mut()?.set("Upgrade", "websocket")?;
+    internal
+        .headers_mut()?
+        .set("Sec-WebSocket-Protocol", PROTOCOL)?;
+    stub.fetch_with_request(internal).await
+}

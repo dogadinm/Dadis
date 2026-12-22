@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "dadis-dev",
+  "main": "build/index.js",
+  "build": { "command": "node tools/build.mjs", "watch_dir": ["src", "../core/src", "../../shared/voice-protocol/src"] },
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "ratelimits": [
+    { "name": "JOIN_LIMIT", "namespace_id": "50125", "simple": { "limit": 30, "period": 60 } }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "VoiceRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VoiceRoom"] }]
+}
