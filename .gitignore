@@ -26,3 +26,4 @@ node_modules/
 # Vite and Tauri build output
 /client/dist/
 /client/src-tauri/gen/
+server_key
