@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail, ensure};
 use axum::http::Uri;
+use dadis_core::access::lobby_key;
 
 const DEFAULT_WEB_DIR: &str = "client/dist";
 
@@ -38,6 +39,15 @@ pub struct Config {
     pub api_secret: String,
     pub server_addr: String,
     pub web_dir: Option<PathBuf>,
+    /// Opens the shared lobby and closes anonymous access to tokens.
+    pub lobby: Option<LobbyConfig>,
+}
+
+pub struct LobbyConfig {
+    /// The code built into Dadis.exe for friends.
+    pub key: String,
+    /// Where the list of groups survives a restart.
+    pub data_dir: PathBuf,
 }
 
 impl Config {
@@ -66,6 +76,10 @@ impl Config {
             api_secret: required("LIVEKIT_API_SECRET")?,
             server_addr: optional("SERVER_ADDR", "127.0.0.1:3000"),
             web_dir: client_dir(&optional("WEB_DIR", default_dir), file.as_deref()),
+            lobby: required("DADIS_LOBBY_KEY").ok().map(|key| LobbyConfig {
+                key,
+                data_dir: optional("DADIS_DATA_DIR", "data").into(),
+            }),
         };
         config.validate()?;
         Ok(config)
@@ -101,6 +115,17 @@ impl Config {
                 self.api_secret.trim().len() >= 32,
                 "Для production нужен LIVEKIT_API_SECRET длиной от 32 байт"
             );
+        }
+        match &self.lobby {
+            Some(lobby) => ensure!(
+                lobby_key::valid(&lobby.key) && lobby.key != self.api_secret,
+                "DADIS_LOBBY_KEY должен отличаться от LIVEKIT_API_SECRET и содержать от 16 до 64 латинских букв, цифр, _ или -"
+            ),
+            // Without the lobby, anyone can get a token for any room.
+            None => ensure!(
+                self.profile == Profile::Development,
+                "Для production нужен DADIS_LOBBY_KEY"
+            ),
         }
         if let Some(dir) = &self.web_dir {
             ensure!(
@@ -176,6 +201,26 @@ mod tests {
             api_secret: "test-only-signing-key-with-32-bytes".into(),
             server_addr: "127.0.0.1:0".into(),
             web_dir: None,
+            lobby: Some(LobbyConfig {
+                key: "test-lobby-key-123".into(),
+                data_dir: "data".into(),
+            }),
+        }
+    }
+
+    #[test]
+    fn only_development_may_run_without_a_separate_lobby_key() {
+        let without = |profile| Config {
+            profile,
+            lobby: None,
+            ..sample()
+        };
+        without(Profile::Development).validate().unwrap();
+        assert!(without(Profile::Production).validate().is_err());
+        for key in ["short", "not a valid lobby key", &sample().api_secret] {
+            let mut config = sample();
+            config.lobby.as_mut().unwrap().key = key.into();
+            assert!(config.validate().is_err());
         }
     }
 

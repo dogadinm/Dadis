@@ -2,6 +2,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { normalizeServerUrl } from "../../shared/serverUrl";
 
 export interface PinnedServer {
+  // Selects the voice backend in main.tsx.
+  kind: "cloudflare" | "vps";
   url: string;
   lobbyCode: string;
 }
@@ -25,5 +27,6 @@ export async function loadPinnedServer(): Promise<PinnedServer | undefined> {
   if (!isPinnedBuild()) return undefined;
   const url = normalizeServerUrl(await invoke<string>("worker_url"));
   const lobbyCode = await invoke<string>("lobby_key", { server: url }).catch(() => "");
-  return { url, lobbyCode };
+  const kind = (await invoke<string>("server_kind")) === "vps" ? "vps" : "cloudflare";
+  return { kind, url, lobbyCode };
 }

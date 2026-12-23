@@ -28,6 +28,8 @@ Dadis.exe — основной клиент для Windows. Браузерную
 
 **Сервер v0.5 для Cloudflare.** [Публикация и проверка](docs/cloudflare.md) · [Протокол dadis.v1](shared/protocol/README.md). Облачный сервер на Rust собирается в WebAssembly. Для автоматического входа нужны актуальный Worker с миграцией v2 и общий ключ лобби в сборке. Готовый клиент можно проверить с локальным Worker командой `npm.cmd --prefix server/cloudflare run client:local` после [установки зависимостей](docs/cloudflare.md).
 
+**Свой сервер вместо Cloudflare.** [Установка на VPS](docs/vps.md) с LiveKit, например если Cloudflare недоступен кому-то из друзей.
+
 ## Локальный запуск в Windows с LiveKit
 
 Из корня проекта в PowerShell запустите приложение вместе с локальным API и LiveKit.
@@ -117,7 +119,8 @@ npm.cmd ci --prefix tests/voice
 | [client/src-tauri](client/src-tauri/) | Rust-оболочка Windows: окно, системный трей и горячая клавиша |
 | [server/core](server/core/) | Правила комнат, лобби и доступа на Rust без привязки к хостингу |
 | [server/cloudflare](server/cloudflare/) | Облачный сервер на Rust, WebSocket и Realtime SFU |
-| [server/livekit](server/livekit/) | Локальный сервер для разработки: токены LiveKit и раздача `client/dist` |
+| [server/livekit](server/livekit/) | Сервер для LiveKit: локальный для разработки или на своём VPS с лобби и кодом входа |
+| [server/vps](server/vps/) | Установка этого сервера на VPS |
 | [shared/protocol](shared/protocol/) | Сообщения комнаты dadis.v1 и лобби dadis.lobby.v1 и их описание |
 | [shared/openapi.yaml](shared/openapi.yaml) | Контракт HTTP API локального сервера |
 | [tests/voice](tests/voice/) | Проверки звонка в браузере и приложении Windows |

@@ -1,4 +1,5 @@
-// Exercise the production React client against the local Rust Worker, with no external requests.
+// Exercise the production React client against a local server, with no external requests:
+// the Rust Worker, or the native server with LiveKit when started by vps-client.mjs.
 import assert from "node:assert/strict";
 import { buildFriendsApp, withDesktop } from "./support/desktop.mjs";
 import { sound, volume, waitForRemoteMic } from "./support/media.mjs";
@@ -10,7 +11,7 @@ function syntheticAudio() {
   window.WebSocket = class extends WebSocket {
     constructor(...args) {
       if (new URL(args[0]).hostname !== "127.0.0.1")
-        throw new Error("Expected local Worker");
+        throw new Error("Expected local server");
       super(...args);
       window.signals.push(this);
     }
@@ -33,7 +34,12 @@ function syntheticAudio() {
   };
 }
 
-export async function testDadisClient(browser, { origin }, lobbyCode) {
+export async function testDadisClient(
+  browser,
+  { origin },
+  lobbyCode,
+  { kind = "cloudflare" } = {},
+) {
   const proxy = await startSocketProxy(origin);
   let web;
   const room = "Друзья";
@@ -117,7 +123,7 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
         window.capture.readyState === "ended" &&
         window.signals.every(
           (ws) =>
-            new URL(ws.url).pathname !== "/v1/voice" ||
+            new URL(ws.url).pathname === "/v1/lobby" ||
             ws.readyState >= WebSocket.CLOSING,
         ),
     );
@@ -239,13 +245,21 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     ]);
     await b.click("#deaf-btn");
     await volume(b, 1);
-    await interrupt(b, "Bob", "/v1/voice");
-    await b.locator("#call-panel").getByText("На связи").waitFor();
-    await Promise.all([sound(b), waitForRemoteMic(a, false), sound(a, false)]);
-    assert.equal(await b.evaluate(() => window.captures), 1);
+    // livekit-client.mjs covers a lost connection to LiveKit.
+    if (kind === "cloudflare") {
+      await interrupt(b, "Bob", "/v1/voice");
+      await b.locator("#call-panel").getByText("На связи").waitFor();
+      await Promise.all([
+        sound(b),
+        waitForRemoteMic(a, false),
+        sound(a, false),
+      ]);
+      assert.equal(await b.evaluate(() => window.captures), 1);
+    }
     await b.click("#mic-btn");
     await sound(a);
-    await checkDiagnostics(b);
+    // Traffic is measured only for the engine that talks to Cloudflare.
+    if (kind === "cloudflare") await checkDiagnostics(b);
     await b.click(".server-toggle");
     await b.click("#audio-tab");
     await b.click("#mode-ptt");
@@ -290,11 +304,11 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     );
   }
   try {
-    web = await serveClient(proxy.origin, (file) =>
+    web = await serveClient(proxy.origin, kind, (file) =>
       errors.push("Unexpected request " + file),
     );
     if (friendsBuild) {
-      buildFriendsApp(proxy.origin, lobbyCode);
+      buildFriendsApp(proxy.origin, lobbyCode, kind);
       await withDesktop(proxy.origin, run, async (page) => {
         page.setDefaultTimeout(15000);
         await page.addInitScript(syntheticAudio);

@@ -13,6 +13,7 @@ fn main() {
     #[cfg(windows)]
     let builder = talk_key::install(builder).invoke_handler(tauri::generate_handler![
         pinned_server::worker_url,
+        pinned_server::server_kind,
         pinned_server::lobby_key,
         talk_key::listen_talk_key,
         talk_key::stop_talk_key
@@ -20,6 +21,7 @@ fn main() {
     #[cfg(not(windows))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         pinned_server::worker_url,
+        pinned_server::server_kind,
         pinned_server::lobby_key
     ]);
     builder

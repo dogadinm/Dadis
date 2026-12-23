@@ -1,0 +1,23 @@
+# HTTPS for Dadis and LiveKit on one address. Caddy gets and renews the certificate itself.
+# Do not enable the access log: request addresses contain names and LiveKit tokens.
+{
+	servers {
+		# HTTP/3 uses UDP 443, which is not open.
+		protocols h1 h2
+	}
+}
+
+{{DADIS_HOST}} {
+	@livekit path /rtc /rtc/*
+	handle @livekit {
+		reverse_proxy 127.0.0.1:7880
+	}
+	@dadis path /health /v1/lobby /api/token
+	handle @dadis {
+		reverse_proxy 127.0.0.1:3000
+	}
+	# In particular, the administrative API of LiveKit stays private.
+	handle {
+		respond 404
+	}
+}

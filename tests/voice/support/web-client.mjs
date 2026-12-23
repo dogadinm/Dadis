@@ -1,4 +1,4 @@
-// The production client for a local Worker, built in memory and served on a free port.
+// The production client for a local server, built in memory and served on a free port.
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -12,7 +12,7 @@ const mime = {
   svg: "image/svg+xml",
 };
 
-async function buildClient(workerOrigin) {
+async function buildClient(origin, backend) {
   const root = new URL("../../../client/", import.meta.url);
   const require = createRequire(new URL("package.json", root));
   const { build } = await import(pathToFileURL(require.resolve("vite")));
@@ -21,8 +21,8 @@ async function buildClient(workerOrigin) {
     envDir: false,
     logLevel: "warn",
     define: {
-      "import.meta.env.VITE_DADIS_VOICE_BACKEND": JSON.stringify("cloudflare"),
-      "import.meta.env.VITE_DADIS_SERVER_URL": JSON.stringify(workerOrigin),
+      "import.meta.env.VITE_DADIS_VOICE_BACKEND": JSON.stringify(backend),
+      "import.meta.env.VITE_DADIS_SERVER_URL": JSON.stringify(origin),
     },
     build: { write: false },
   });
@@ -39,12 +39,13 @@ async function buildClient(workerOrigin) {
   return assets;
 }
 
-export async function serveClient(workerOrigin, onUnexpectedRequest) {
-  const assets = await buildClient(workerOrigin);
+export async function serveClient(origin, backend, onUnexpectedRequest) {
+  const assets = await buildClient(origin, backend);
   const server = createServer((request, response) => {
     const file = request.url === "/" ? "/index.html" : request.url;
     // The LiveKit engine must never be loaded for a Cloudflare server.
-    if (!assets.has(file) || file.includes("/livekit-")) {
+    const forbidden = backend === "cloudflare" && file.includes("/livekit-");
+    if (!assets.has(file) || forbidden) {
       onUnexpectedRequest(file);
       response.writeHead(404).end();
       return;
@@ -52,8 +53,10 @@ export async function serveClient(workerOrigin, onUnexpectedRequest) {
     response.writeHead(200, { "Content-Type": mime[file.split(".").pop()] });
     response.end(assets.get(file));
   });
+  // The native server gives tokens only to the app and to the port of the Vite dev server.
+  const port = backend === "vps" ? 1420 : 0;
   await new Promise((resolve, reject) =>
-    server.on("error", reject).listen(0, "127.0.0.1", resolve),
+    server.on("error", reject).listen(port, "127.0.0.1", resolve),
   );
   return {
     url: "http://127.0.0.1:" + server.address().port,

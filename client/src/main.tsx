@@ -45,24 +45,31 @@ const selectBackend = voiceBackendSelector(
     // Named after its hosting. The classes speak the Dadis protocol, which any host can serve.
     cloudflare: {
       requiresInvitation: true,
-      createLobby: (server) =>
-        new DadisLobby(server, server === pinned?.url ? pinned.lobbyCode : undefined),
+      createLobby,
       createAccess: (server) => new DadisVoiceAccess(server),
       createEngine: (events) =>
         new RtcVoiceEngine(events, (callbacks) => new DadisTransport(callbacks, undefined, diagnostics)),
     },
+    // An own server: the same lobby, but LiveKit carries the voice.
+    vps: {
+      requiresInvitation: true,
+      createLobby,
+      createAccess: (server) => new LiveKitVoiceAccess(server),
+      createEngine: (events) => new LiveKitEngine(events),
+    },
+    // The local server for development has rooms instead of a lobby.
     livekit: {
       requiresInvitation: false,
       createAccess: (server) => new LiveKitVoiceAccess(server),
       createEngine: (events) => new LiveKitEngine(events),
     },
   },
-  pinned ? "cloudflare" : import.meta.env.VITE_DADIS_VOICE_BACKEND,
+  pinned?.kind ?? import.meta.env.VITE_DADIS_VOICE_BACKEND,
 );
 
 function createLobby(server: string) {
-  const lobby = selectBackend(server).createLobby?.(server);
-  if (lobby) diagnostics.watchLobby(lobby);
+  const lobby = new DadisLobby(server, server === pinned?.url ? pinned.lobbyCode : undefined);
+  diagnostics.watchLobby(lobby);
   return lobby;
 }
 
@@ -83,7 +90,7 @@ createRoot(document.getElementById("root")!).render(
       pinnedServer={!!pinned}
       settingsStore={settingsStore}
       createSession={createSession}
-      createLobby={createLobby}
+      createLobby={(server) => selectBackend(server).createLobby?.(server)}
       requiresInvitation={(server) => selectBackend(server).requiresInvitation}
     />
   </StrictMode>,

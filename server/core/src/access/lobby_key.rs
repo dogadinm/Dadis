@@ -18,8 +18,19 @@ pub fn offered(header: &str) -> bool {
 }
 
 pub fn allowed(header: &str, protocol: &str, key: &str) -> bool {
-    super::code(header, protocol, PREFIX)
-        .is_some_and(|code| valid(key) && bool::from(code.as_bytes().ct_eq(key.as_bytes())))
+    super::code(header, protocol, PREFIX).is_some_and(|code| same(code, key))
+}
+
+/// The same check for an HTTP request: `Authorization: Bearer l1.<key>`.
+pub fn allowed_bearer(header: &str, key: &str) -> bool {
+    header
+        .strip_prefix("Bearer ")
+        .and_then(|token| token.strip_prefix(PREFIX))
+        .is_some_and(|code| same(code, key))
+}
+
+fn same(code: &str, key: &str) -> bool {
+    valid(key) && bool::from(code.as_bytes().ct_eq(key.as_bytes()))
 }
 
 #[cfg(test)]
@@ -38,6 +49,22 @@ mod tests {
         assert!(!allowed("dadis.lobby.v1,l1.small", PROTOCOL, "small"));
         assert!(!valid(&"a".repeat(65)));
         assert!(!valid("not_a_valid_key!"));
+    }
+
+    #[test]
+    fn checks_a_bearer_token() {
+        let key = "test-key_1234567";
+        assert!(allowed_bearer("Bearer l1.test-key_1234567", key));
+        for header in [
+            "",
+            "l1.test-key_1234567",
+            "Bearer test-key_1234567",
+            "Bearer l1.test-key_1234568",
+            "Basic l1.test-key_1234567",
+        ] {
+            assert!(!allowed_bearer(header, key));
+        }
+        assert!(!allowed_bearer("Bearer l1.small", "small"));
     }
 
     #[test]

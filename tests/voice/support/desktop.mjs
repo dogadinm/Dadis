@@ -74,7 +74,7 @@ async function selectServer(page, origin) {
 }
 
 // Dadis.exe with its server and lobby code embedded, as it is sent to friends.
-export function buildFriendsApp(origin, lobbyCode) {
+export function buildFriendsApp(origin, lobbyCode, kind = "cloudflare") {
   execFileSync(
     process.execPath,
     ["node_modules/@tauri-apps/cli/tauri.js", "build", "--no-bundle"],
@@ -85,6 +85,7 @@ export function buildFriendsApp(origin, lobbyCode) {
         VITE_DADIS_VOICE_BACKEND: "auto",
         VITE_DADIS_SERVER_URL: origin,
         DADIS_DESKTOP_LOBBY_KEY: lobbyCode,
+        DADIS_SERVER_KIND: kind,
       },
       stdio: "inherit",
       windowsHide: true,

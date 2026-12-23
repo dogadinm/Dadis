@@ -2,7 +2,8 @@
   "name": "dadis-voice-tests",
   "private": true,
   "scripts": {
-    "test": "node livekit-client.mjs"
+    "test": "node livekit-client.mjs",
+    "vps": "node vps-client.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.66.1"

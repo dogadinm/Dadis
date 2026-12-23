@@ -1,0 +1,16 @@
+[Unit]
+Description=Dadis, the lobby and access tokens
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/dadis-server
+EnvironmentFile=/etc/dadis/server.env
+Environment=DADIS_ENV=production SERVER_ADDR=127.0.0.1:3000 DADIS_DATA_DIR=/var/lib/dadis
+DynamicUser=yes
+StateDirectory=dadis
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

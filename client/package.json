@@ -16,7 +16,8 @@
     "test:voice": "vitest run --environment node src/voice",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build --no-bundle",
-    "desktop:friends": "npm run desktop:build && node ../scripts/package-friends.mjs",
+    "desktop:friends": "node ../scripts/package-friends.mjs cloudflare",
+    "desktop:vps": "node ../scripts/package-friends.mjs vps",
     "tauri": "tauri"
   },
   "dependencies": {

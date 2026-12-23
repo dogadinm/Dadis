@@ -41,6 +41,19 @@ describe("LiveKitVoiceAccess", () => {
     expect(options).toMatchObject({ credentials: "omit", redirect: "error" });
   });
 
+  it("sends the lobby token in a header, never in the address", async () => {
+    const fetchToken = vi.fn<typeof fetch>().mockImplementation(async () => Response.json(credentials));
+    vi.stubGlobal("fetch", fetchToken);
+    const access = new LiveKitVoiceAccess(server);
+    const { signal } = new AbortController();
+    await access.request("room", "Alex", signal, "l1.secret");
+    await access.request("room", "Alex", signal);
+    const [[url, withToken], [, without]] = fetchToken.mock.calls;
+    expect(withToken?.headers).toEqual({ Authorization: "Bearer l1.secret" });
+    expect(String(url)).not.toContain("secret");
+    expect(without?.headers).toBeUndefined();
+  });
+
   it.each([
     [400, "invalidInput"],
     [401, "accessDenied"],

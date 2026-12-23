@@ -7,7 +7,10 @@ paths:
     get:
       operationId: requestRoomToken
       summary: Получить токен для входа в комнату LiveKit
-      description: Длина считается в кодовых точках Unicode после удаления пробельных символов по краям.
+      description: |
+        Сервер с лобби (`DADIS_LOBBY_KEY`) требует код в заголовке `Authorization: Bearer l1.<код>`,
+        а в `room` принимает только ID существующей группы. Без лобби сервер для разработки
+        выдаёт токен для любой комнаты. Длина считается в кодовых точках Unicode после удаления пробельных символов по краям.
       parameters:
         - name: room
           in: query
@@ -43,6 +46,18 @@ paths:
                     example: ws://localhost:7880
         '400':
           description: Отсутствует параметр, значение пустое или превышает ограничение длины
+          content:
+            text/plain:
+              schema:
+                type: string
+        '403':
+          description: Нет верного кода лобби
+          content:
+            text/plain:
+              schema:
+                type: string
+        '404':
+          description: Такой группы нет
           content:
             text/plain:
               schema:

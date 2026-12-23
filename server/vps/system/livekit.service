@@ -1,0 +1,14 @@
+[Unit]
+Description=LiveKit, the voice server of Dadis
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/livekit-server --config /etc/dadis/livekit.yaml
+EnvironmentFile=/etc/dadis/livekit.env
+DynamicUser=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -20,7 +20,7 @@ impl Visitor {
     }
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(transparent)]
 pub struct Groups(Vec<Group>);
 

@@ -29,7 +29,9 @@ fn app_with_profile(secret: &str, profile: Profile) -> Router {
         livekit_url: URL.into(),
         server_addr: "127.0.0.1:0".into(),
         web_dir: None,
+        lobby: None,
     }))
+    .unwrap()
 }
 
 async fn get_from(router: &Router, path: &str, origin: &str) -> Response {

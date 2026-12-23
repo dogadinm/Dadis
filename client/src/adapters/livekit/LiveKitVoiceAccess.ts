@@ -43,7 +43,13 @@ export class LiveKitVoiceAccess implements RoomAccessProvider {
     this.server = normalizeServerUrl(server);
   }
 
-  async request(room: string, name: string, signal: AbortSignal): Promise<RoomAccess> {
+  // A server with a lobby expects its token. The local server for development ignores it.
+  async request(
+    room: string,
+    name: string,
+    signal: AbortSignal,
+    lobbyToken?: string,
+  ): Promise<RoomAccess> {
     signal.throwIfAborted();
     const input = { room: trimJoinValue(room), name: trimJoinValue(name) };
     const issue = validateJoin(input.room, input.name);
@@ -54,6 +60,7 @@ export class LiveKitVoiceAccess implements RoomAccessProvider {
     const request = AbortSignal.any([signal, AbortSignal.timeout(TOKEN_TIMEOUT_MS)]);
     try {
       const response = await fetch(endpoint, {
+        ...(lobbyToken && { headers: { Authorization: "Bearer " + lobbyToken } }),
         credentials: "omit",
         redirect: "error",
         signal: request,
