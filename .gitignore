@@ -4,9 +4,8 @@
 # Downloaded tools, including the LiveKit server
 /tools/
 
-# Local secrets and the private desktop deployment address
+# Local secrets and the built application
 .env
-/client/worker.txt
 Dadis.exe
 
 # IDE settings
