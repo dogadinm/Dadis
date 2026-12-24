@@ -15,6 +15,7 @@ import { SettingsDialog, type SettingsChange } from "../features/settings/Settin
 import { voiceThreshold, type SettingsStore } from "../features/settings/SettingsStore";
 import type { AppUpdate } from "../features/update/AppUpdate";
 import { UpdateBanner } from "../features/update/UpdateBanner";
+import { UpdateScreen } from "../features/update/UpdateScreen";
 import { useUpdate } from "../features/update/useUpdate";
 import type { TalkShortcut } from "../features/voice/TalkShortcut";
 import { useVoiceSession } from "../features/voice/useVoiceSession";
@@ -178,6 +179,9 @@ export default function App({
       }}
     />
   );
+
+  // The lobby connects only when it is shown, so an update at the start interrupts nothing.
+  if (updateState?.starting) return <UpdateScreen state={updateState} accent={accent} />;
 
   return (
     <div className="app" data-accent={accent}>

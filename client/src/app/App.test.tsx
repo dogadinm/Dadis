@@ -5,6 +5,7 @@ import { defaultAudio, type SettingsStore } from "../features/settings/SettingsS
 import { VoiceError, VoiceSession, type RoomAccessProvider, type VoiceEngine } from "../voice";
 import type { Account, AccountSnapshot } from "../features/account/Account";
 import type { Lobby } from "../features/lobby/Lobby";
+import type { AppUpdate, UpdateSnapshot } from "../features/update/AppUpdate";
 import App from "./App";
 
 beforeEach(() => {
@@ -27,6 +28,7 @@ function setup(
   lobby?: Lobby,
   name = "Alex",
   account?: Account,
+  update?: AppUpdate,
 ) {
   const saved = {
     audio: defaultAudio,
@@ -97,6 +99,7 @@ function setup(
       pinnedServer={!!lobby}
       createAccount={() => account}
       createLobby={() => lobby}
+      update={update}
     />,
   );
   const join = () => fireEvent.click(screen.getByRole("button", { name: "Присоединиться" }));
@@ -348,6 +351,32 @@ it("waits for the next room's invitation before leaving the current room", async
   await screen.findByText("На связи");
   expect(leave).toHaveBeenCalledOnce();
   expect(request).toHaveBeenLastCalledWith("friends", "Alex", expect.any(AbortSignal), "second");
+});
+
+it("opens the lobby only after the check for updates at the start", () => {
+  const lobby = friendsLobby();
+  let state: UpdateSnapshot = { starting: true, version: null, progress: null, failed: false };
+  let changed = () => {};
+  const update: AppUpdate = {
+    getSnapshot: () => state,
+    subscribe: (listener) => {
+      changed = listener;
+      return () => {};
+    },
+    open: vi.fn(),
+    close: vi.fn(),
+    install: vi.fn(),
+  };
+  setup(() => true, lobby, "Alex", undefined, update);
+  expect(update.open).toHaveBeenCalledOnce();
+  expect(screen.getByRole("status").textContent).toContain("Проверяем обновления");
+  expect(lobby.connect).not.toHaveBeenCalled();
+
+  act(() => {
+    state = { ...state, starting: false };
+    changed();
+  });
+  expect(lobby.connect).toHaveBeenCalledOnce();
 });
 
 it("does not enter a new room when unmounted while leaving the old one", async () => {

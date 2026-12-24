@@ -1,5 +1,5 @@
 // Build a new version of Dadis for friends and publish it on the server: npm run release
-// Every installed Dadis finds it there and offers to update.
+// Every installed Dadis finds it there and updates itself.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -114,7 +114,7 @@ async function release() {
   if ((await publishedVersion(config)) !== version)
     throw new Error("Файлы скопированы, но сервер отдаёт другую версию.");
   console.log(
-    `Готово: Dadis ${version} опубликован. Друзья увидят кнопку «Обновить».`,
+    `Готово: Dadis ${version} опубликован. Друзья получат его при следующем запуске.`,
   );
   if (version !== current)
     console.log(

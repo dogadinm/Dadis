@@ -1,11 +1,14 @@
 //! Finds a newer Dadis on the own server and starts its installer.
 //! The address and the public key come from scripts/package-friends.mjs. Other builds have none.
 use std::{
+    fs,
+    path::PathBuf,
     sync::{Mutex, PoisonError},
     time::Duration,
 };
 
-use tauri::{AppHandle, State, ipc::Channel};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State, ipc::Channel};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 /// The version that the last check has found.
@@ -27,13 +30,28 @@ pub fn install(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry
         .manage(Found::default())
 }
 
-/// The number of a newer version, if there is one.
+#[derive(Serialize)]
+pub(crate) struct NewVersion {
+    version: String,
+    /// Its installer has already run on this computer, but Dadis stayed the same.
+    tried: bool,
+}
+
+/// Remembers the version whose installer was started. Otherwise an installer that changes nothing
+/// would restart Dadis forever, because Dadis installs updates at its start.
+fn attempt(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_local_data_dir().map_err(text)?;
+    fs::create_dir_all(&dir).map_err(text)?;
+    Ok(dir.join("update-attempt"))
+}
+
+/// A newer version, if there is one.
 #[tauri::command]
 pub(crate) async fn check_update(
     app: AppHandle,
     found: State<'_, Found>,
     credential: String,
-) -> Result<Option<String>, String> {
+) -> Result<Option<NewVersion>, String> {
     let updater = app
         .updater_builder()
         .header("Authorization", format!("Bearer {credential}"))
@@ -50,7 +68,11 @@ pub(crate) async fn check_update(
         Err(Error::EmptyEndpoints) => None,
         Err(err) => return Err(text(err)),
     };
-    let version = update.as_ref().map(|update| update.version.clone());
+    let tried = fs::read_to_string(attempt(&app)?).unwrap_or_default();
+    let version = update.as_ref().map(|update| NewVersion {
+        version: update.version.clone(),
+        tried: update.version == tried,
+    });
     found.replace(update);
     Ok(version)
 }
@@ -59,6 +81,7 @@ pub(crate) async fn check_update(
 /// so this command returns only after a failure.
 #[tauri::command]
 pub(crate) async fn install_update(
+    app: AppHandle,
     found: State<'_, Found>,
     progress: Channel<u64>,
 ) -> Result<(), String> {
@@ -78,14 +101,23 @@ pub(crate) async fn install_update(
         || {},
     );
     let result = match download.await {
-        Ok(installer) => update.install(installer),
-        Err(err) => Err(err),
+        Ok(installer) => start(&app, &update, &installer),
+        Err(err) => Err(text(err)),
     };
     // Let the user try again.
     found.replace(Some(update));
-    result.map_err(text)
+    result
 }
 
-fn text(err: Error) -> String {
+fn start(app: &AppHandle, update: &Update, installer: &[u8]) -> Result<(), String> {
+    let attempt = attempt(app)?;
+    fs::write(&attempt, &update.version).map_err(text)?;
+    let result = update.install(installer).map_err(text);
+    // Still here, so the installer did not start.
+    let _ = fs::remove_file(attempt);
+    result
+}
+
+fn text(err: impl ToString) -> String {
     err.to_string()
 }

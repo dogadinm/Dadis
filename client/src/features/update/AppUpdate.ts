@@ -1,4 +1,6 @@
 export interface UpdateSnapshot {
+  // Dadis has just been opened and is looking for a new version or installing it.
+  readonly starting: boolean;
   // The newer version, once one is found.
   readonly version: string | null;
   // Percents while it is being downloaded and installed.
@@ -10,7 +12,7 @@ export interface UpdateSnapshot {
 export interface AppUpdate {
   getSnapshot(): UpdateSnapshot;
   subscribe(listener: () => void): () => void;
-  // Looks now and from time to time later.
+  // Looks now and installs a new version at once. Later it only looks from time to time.
   open(): void;
   close(): void;
   // Closes the application and starts the new version.

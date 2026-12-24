@@ -51,7 +51,11 @@ const accounts = new Map<string, DadisAccount>();
 // Only the own server distributes updates.
 const update =
   pinned?.kind === "vps"
-    ? new DesktopUpdate(() => accountOn(pinned.url).token() ?? lobbyToken(pinned.lobbyCode))
+    ? new DesktopUpdate(async () => {
+        const account = accountOn(pinned.url);
+        await loaded(account);
+        return account.token() ?? lobbyToken(pinned.lobbyCode);
+      })
     : undefined;
 
 const selectBackend = voiceBackendSelector(
@@ -98,6 +102,19 @@ function accountOn(server: string) {
     accounts.set(server, account);
   }
   return account;
+}
+
+// The application opens the account by itself, this only waits for the result.
+function loaded(account: DadisAccount) {
+  return new Promise<void>((resolve) => {
+    const check = () => {
+      if (account.getSnapshot().phase === "loading") return;
+      unsubscribe();
+      resolve();
+    };
+    const unsubscribe = account.subscribe(check);
+    check();
+  });
 }
 
 function watched(lobby: DadisLobby) {

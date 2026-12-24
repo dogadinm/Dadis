@@ -5,7 +5,7 @@ import { UpdateBanner } from "./UpdateBanner";
 
 afterEach(cleanup);
 
-const found = { version: "0.5.1", progress: null, failed: false };
+const found = { starting: false, version: "0.5.1", progress: null, failed: false };
 
 it("offers a new version, but not during a call", () => {
   const install = vi.fn();
