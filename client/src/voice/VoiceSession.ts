@@ -1,10 +1,11 @@
 import type { RoomAccessProvider } from "./RoomAccessProvider";
-import type {
-  AudioRoute,
-  CreateVoiceEngine,
-  VoiceEngine,
-  VoiceJoinOptions,
-  VoiceSnapshot,
+import {
+  MAX_VOLUME,
+  type AudioRoute,
+  type CreateVoiceEngine,
+  type VoiceEngine,
+  type VoiceJoinOptions,
+  type VoiceSnapshot,
 } from "./VoiceEngine";
 import { VoiceError } from "./VoiceError";
 
@@ -204,7 +205,7 @@ export class VoiceSession {
 
   setUserVolume(id: string, volume: number) {
     if (!this.state.call || !Number.isFinite(volume)) return;
-    this.current?.engine?.setUserVolume(id, Math.max(0, Math.min(1, volume)));
+    this.current?.engine?.setUserVolume(id, Math.max(0, Math.min(MAX_VOLUME, volume)));
   }
 
   private createEngine(attempt: Attempt, room: string, name: string) {

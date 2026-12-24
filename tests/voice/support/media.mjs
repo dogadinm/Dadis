@@ -10,6 +10,35 @@ export async function volume(page, expected) {
   }, expected);
 }
 
+// What really goes to the speakers through Web Audio, compared with the received track.
+export async function amplification(page) {
+  return page.evaluate(async () => {
+    const context = window.outputs.at(-1).context;
+    const track = context.createMediaStreamSource(
+      document.querySelector("audio").srcObject,
+    );
+    const levels = [track, window.outputs.at(-1).node].map((node) => {
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 8192;
+      node.connect(analyser);
+      return () => {
+        const samples = new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(samples);
+        return Math.hypot(...samples);
+      };
+    });
+    let input = 0;
+    let output = 0;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      input += levels[0]();
+      output += levels[1]();
+    }
+    track.disconnect();
+    return output / input;
+  });
+}
+
 // Measure samples decoded from the other browser's WebRTC track, not just DOM state.
 export async function sound(page, audible = true) {
   await page.waitForFunction(

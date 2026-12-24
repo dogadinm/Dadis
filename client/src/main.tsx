@@ -77,13 +77,13 @@ const selectBackend = voiceBackendSelector(
       createAccount: accountOn,
       createLobby: (server) => watched(new DadisLobby(server, accountOn(server).token)),
       createAccess: (server) => new LiveKitVoiceAccess(server),
-      createEngine: (events) => new LiveKitEngine(events),
+      createEngine: (events) => new LiveKitEngine(events, settingsStore),
     },
     // The local server for development has rooms instead of a lobby.
     livekit: {
       requiresInvitation: false,
       createAccess: (server) => new LiveKitVoiceAccess(server),
-      createEngine: (events) => new LiveKitEngine(events),
+      createEngine: (events) => new LiveKitEngine(events, settingsStore),
     },
   },
   pinned?.kind ?? import.meta.env.VITE_DADIS_VOICE_BACKEND,

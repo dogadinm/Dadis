@@ -5,6 +5,7 @@ export type {
   VoiceSessionOptions,
   VoiceSessionState,
 } from "./VoiceSession";
+export { MAX_VOLUME } from "./VoiceEngine";
 export type {
   AudioRoute,
   CreateVoiceEngine,

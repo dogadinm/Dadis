@@ -40,9 +40,12 @@ import { VoiceSession } from "./voice";
 import { LiveKitVoiceAccess } from "./adapters/livekit/LiveKitVoiceAccess";
 import { LiveKitEngine } from "./features/voice/engine/livekit/LiveKitEngine";
 
+// Implement VolumeStore to remember how loud the user wants to hear each person.
+const volumes = { loadVolume: () => 1, saveVolume: () => {} };
+
 const session = new VoiceSession({
   access: new LiveKitVoiceAccess("http://127.0.0.1:3000"),
-  createEngine: (events) => new LiveKitEngine(events),
+  createEngine: (events) => new LiveKitEngine(events, volumes),
 });
 
 const unsubscribe = session.subscribe(() => {
@@ -79,7 +82,7 @@ export async function close() {
 | `subscribe(listener)` | Уведомляет об изменениях. Возвращает функцию отписки. Отписка сама по себе не закрывает звонок. |
 | `setMicEnabled(on)` | Включает или выключает микрофон. Явное включение также восстанавливает входящий звук. |
 | `setDeafened(on)` | При отключении звука сначала выключает микрофон. Возврат звука оставляет микрофон выключенным. |
-| `setUserVolume(id, value)` | Настраивает громкость участника от 0 до 1. Идентификатор берётся из `call.members`. |
+| `setUserVolume(id, value)` | Настраивает громкость участника от 0 до `MAX_VOLUME`, то есть до 2. Значение 1 оставляет исходный звук, большее усиливает его. Запоминает громкость движок или приложение, ядро её не хранит. Идентификатор берётся из `call.members`. |
 | `retryPlayback()` | Повторяет запуск воспроизведения после действия пользователя, если `call.playbackBlocked` равно `true`. |
 | `clearError()` | Сбрасывает последнюю ошибку. Для локализации используйте `error.kind`. |
 

@@ -6,6 +6,7 @@ import {
   type VoiceEvents,
   type VoiceJoinOptions,
 } from "../../../../voice";
+import type { VolumeStore } from "../../VolumeStore";
 import { LiveKitMicrophone } from "./LiveKitMicrophone";
 import { LiveKitPlayback } from "./LiveKitPlayback";
 
@@ -25,15 +26,16 @@ async function switchDevice(room: Room, kind: DeviceKind, id: string) {
 
 export class LiveKitEngine implements VoiceEngine {
   private readonly events: VoiceEvents;
-  private readonly audio = new LiveKitPlayback();
+  private readonly audio: LiveKitPlayback;
   private room: Room | null = null;
   private devices: AudioRoute = { inputId: "", outputId: "" };
   private mic?: LiveKitMicrophone;
   private closed = false;
   private ready = false;
 
-  constructor(events: VoiceEvents) {
+  constructor(events: VoiceEvents, volumes: VolumeStore) {
     this.events = events;
+    this.audio = new LiveKitPlayback(volumes);
   }
 
   async join(
@@ -114,8 +116,12 @@ export class LiveKitEngine implements VoiceEngine {
         const previous = this.devices[key];
         if (previous === devices[key]) continue;
         // A failed switch can already have stopped the old track or changed some sinks.
-        rollback.push(() => switchDevice(room, kind, previous));
-        await switchDevice(room, kind, devices[key]);
+        const route = async (id: string) => {
+          await switchDevice(room, kind, id);
+          if (kind === "audiooutput") await this.audio.setOutput(id);
+        };
+        rollback.push(() => route(previous));
+        await route(devices[key]);
         if (this.closed) return;
       }
       this.devices = { ...devices };
@@ -139,6 +145,7 @@ export class LiveKitEngine implements VoiceEngine {
   async retryPlayback() {
     try {
       await this.room?.startAudio();
+      await this.audio.resume();
     } catch (cause) {
       throw new VoiceError("playback", cause);
     }

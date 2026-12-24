@@ -6,9 +6,11 @@ import {
   type SettingsStore,
 } from "../../features/settings/SettingsStore";
 import { talkKeys } from "../../features/voice/TalkShortcut";
+import type { VolumeStore } from "../../features/voice/VolumeStore";
 import { normalizeThresholdDb } from "../../shared/activation";
 import { normalizeServerUrl } from "../../shared/serverUrl";
 import { trimJoinValue } from "../../shared/validation";
+import { MAX_VOLUME } from "../../voice";
 
 const keys = {
   audio: "dadis-audio",
@@ -16,6 +18,7 @@ const keys = {
   room: "dadis-room",
   name: "vc-name",
   accent: "dadis-accent",
+  volumes: "dadis-volumes",
 };
 
 function read(key: string) {
@@ -52,7 +55,21 @@ function loadAudio(): AudioSettings {
   }
 }
 
-export class LocalSettingsStore implements SettingsStore {
+function loadVolumes() {
+  const volumes = new Map<string, number>();
+  try {
+    for (const [person, volume] of Object.entries(JSON.parse(read(keys.volumes) ?? "{}"))) {
+      if (typeof volume === "number" && volume >= 0 && volume <= MAX_VOLUME) volumes.set(person, volume);
+    }
+  } catch {
+    // A damaged value is the same as no value.
+  }
+  return volumes;
+}
+
+export class LocalSettingsStore implements SettingsStore, VolumeStore {
+  // Read on every change in a call, so it is kept in memory.
+  private readonly volumes = loadVolumes();
   private readonly defaultServer: string;
 
   constructor(defaultServer: string) {
@@ -89,6 +106,16 @@ export class LocalSettingsStore implements SettingsStore {
   saveLastRoom(room: string, name: string) {
     save(keys.room, trimJoinValue(room));
     this.saveName(name);
+  }
+
+  loadVolume(person: string) {
+    return this.volumes.get(person) ?? 1;
+  }
+
+  saveVolume(person: string, volume: number) {
+    if (volume === 1) this.volumes.delete(person);
+    else this.volumes.set(person, volume);
+    save(keys.volumes, JSON.stringify(Object.fromEntries(this.volumes)));
   }
 
   private loadServer() {

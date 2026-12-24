@@ -49,7 +49,14 @@ function setup() {
   });
   const onChange = vi.fn<VoiceEvents["onChange"]>();
   const onDisconnected = vi.fn();
-  const engine = new LiveKitEngine({ onChange, onDisconnected });
+  const volumes = new Map<string, number>();
+  const engine = new LiveKitEngine(
+    { onChange, onDisconnected },
+    {
+      loadVolume: (person) => volumes.get(person) ?? 1,
+      saveVolume: (person, volume) => volumes.set(person, volume),
+    },
+  );
   const join = () => engine.join("wss://media.test", "token");
   const snapshot = () => onChange.mock.lastCall?.[0];
   return { room, mic, track, engine, join, onChange, onDisconnected, snapshot };
@@ -247,6 +254,30 @@ it("keeps the call open when playback is blocked and retries without reopening t
   expect(room.startAudio).toHaveBeenCalledTimes(3);
   expect(mic).toHaveBeenCalledOnce();
   expect(room.disconnect).not.toHaveBeenCalled();
+});
+
+it("remembers the volume of a person, not of a connection", async () => {
+  const { room, join, engine, snapshot } = setup();
+  await join();
+  const enter = (identity: string) => {
+    const audio = new AudioTrack();
+    const participant = { identity, name: "Вася" };
+    room.remoteParticipants.set(identity, participant);
+    room.emit("TrackSubscribed", audio, {}, participant);
+    return { audio, participant };
+  };
+  const first = enter("person-1#aaaaaa");
+  const second = enter("person-1#bbbbbb");
+  const other = enter("person-2#cccccc");
+  engine.setUserVolume("person-1#aaaaaa", 0.4);
+  expect(second.audio.setVolume).toHaveBeenLastCalledWith(0.4);
+  expect(other.audio.setVolume).toHaveBeenLastCalledWith(1);
+
+  room.remoteParticipants.clear();
+  room.emit("ParticipantDisconnected", first.participant);
+  const again = enter("person-1#dddddd");
+  expect(again.audio.setVolume).toHaveBeenLastCalledWith(0.4);
+  expect(snapshot()?.members.at(-1)?.volume).toBe(0.4);
 });
 
 it("restores individual volume and releases remote players on leave", async () => {

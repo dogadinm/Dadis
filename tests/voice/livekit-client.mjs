@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { launchBrowser } from "./support/browser.mjs";
 import { withDesktop } from "./support/desktop.mjs";
 import {
+  amplification,
   leave,
   remote,
   sound,
@@ -26,6 +27,14 @@ async function client(browser, name) {
         super(...args);
         if (new URL(args[0]).port === "7880") window.signals.push(this);
       }
+    };
+    // Remember what is connected to the speakers, to measure amplified voices.
+    window.outputs = [];
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (target, ...args) {
+      if (target instanceof AudioDestinationNode)
+        window.outputs.push({ context: this.context, node: this });
+      return connect.call(this, target, ...args);
     };
     const devices = navigator.mediaDevices;
     const capture = devices.getUserMedia.bind(devices);
@@ -468,6 +477,23 @@ async function retryBlockedPlayback(page) {
 async function test(browser, desktop) {
   const a = await client(browser, "Alice");
   const b = desktop || (await client(browser, "Bob"));
+  if (!desktop) {
+    // The built-in tone of Chrome is so loud that the limiter would hide the amplification.
+    await b.evaluate(() => {
+      window.syntheticCapture = async () => {
+        const context = new AudioContext();
+        await context.resume();
+        const tone = context.createOscillator();
+        const gain = context.createGain();
+        gain.gain.value = 0.18;
+        const output = context.createMediaStreamDestination();
+        tone.connect(gain).connect(output);
+        tone.start();
+        output.stream.oninactive = () => context.close();
+        return output.stream;
+      };
+    });
+  }
   if (desktop) {
     await b.fill("#name", "Bob");
     await b.fill("#room", room);
@@ -481,12 +507,23 @@ async function test(browser, desktop) {
   await waitForRemoteMic(b, false);
   await a.click("#mic-btn");
   await waitForRemoteMic(b, true);
-  const participant = a.locator(remote);
-  await participant.locator(".participant-button").click();
-  const dialog = participant.locator("dialog");
-  await dialog.getByRole("slider").fill("35");
-  await a.keyboard.press("Escape");
-  await dialog.waitFor({ state: "hidden" });
+  const setVolume = async (percent) => {
+    const participant = a.locator(remote);
+    await participant.locator(".participant-button").click();
+    const dialog = participant.locator("dialog");
+    await dialog.getByRole("slider").fill(String(percent));
+    if (process.env.DADIS_TEST_SCREENSHOTS && percent > 100)
+      await a.screenshot({
+        path: process.env.DADIS_TEST_SCREENSHOTS + "/volume.png",
+      });
+    await a.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+  };
+  await setVolume(200);
+  await volume(a, 0);
+  const gain = await amplification(a);
+  assert.ok(gain > 1.8 && gain < 2.2, `Expected a double volume, got ${gain}`);
+  await setVolume(35);
   await volume(a, 0.35);
   await a.click("#deaf-btn");
   await volume(a, 0);
@@ -497,7 +534,10 @@ async function test(browser, desktop) {
     () => document.querySelectorAll("#participants li").length === 1,
   );
   await retryBlockedPlayback(a);
+  await volume(a, 0.35);
+  await setVolume(100);
   await Promise.all([sound(a), sound(b)]);
+  console.log("PASS: amplified to 200% and remembered the volume of a person");
   console.log(
     "PASS: rejoined after deafen, retried blocked playback without reopening the microphone",
   );

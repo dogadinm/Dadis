@@ -1,11 +1,15 @@
 import type { VoiceError } from "./VoiceError";
 
+// Quiet people can be made twice as loud.
+export const MAX_VOLUME = 2;
+
 export interface ParticipantInfo {
   readonly id: string;
   readonly name: string;
   readonly isLocal: boolean;
   readonly micOn: boolean;
   readonly speaking: boolean;
+  // From 0 to MAX_VOLUME, where 1 is the original volume.
   readonly volume: number;
 }
 

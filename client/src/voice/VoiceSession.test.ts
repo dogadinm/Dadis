@@ -476,11 +476,13 @@ it("clamps playback volume and ignores non-finite values", async () => {
   await session.join("lobby", "Alex");
   session.setUserVolume("remote", -0.5);
   session.setUserVolume("remote", 1.5);
+  session.setUserVolume("remote", 2.5);
   session.setUserVolume("remote", Number.NaN);
   const engine = createEngine.mock.results[0].value;
   expect(engine.setUserVolume.mock.calls).toEqual([
     ["remote", 0],
-    ["remote", 1],
+    ["remote", 1.5],
+    ["remote", 2],
   ]);
 });
 

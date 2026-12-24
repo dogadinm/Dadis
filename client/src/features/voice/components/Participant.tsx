@@ -2,7 +2,7 @@ import { useId, useRef } from "react";
 import { AudioLines, MicOff, Volume2, VolumeX } from "lucide-react";
 import { Avatar } from "../../../shared/Avatar";
 import { DialogHeading } from "../../../shared/DialogHeading";
-import type { ParticipantInfo } from "../../../voice";
+import { MAX_VOLUME, type ParticipantInfo } from "../../../voice";
 
 interface ParticipantProps {
   user: ParticipantInfo;
@@ -62,12 +62,19 @@ export function Participant({ user, image, onVolumeChange }: ParticipantProps) {
                 aria-valuetext={`${volume}%`}
                 type="range"
                 min={0}
-                max={100}
+                max={MAX_VOLUME * 100}
+                step={5}
+                // The slider sticks to the original volume.
+                list={title + "-original"}
                 value={volume}
                 onChange={(e) => onVolumeChange(e.currentTarget.valueAsNumber / 100)}
               />
               <span>{volume}%</span>
             </label>
+            <datalist id={title + "-original"}>
+              <option value={100} />
+            </datalist>
+            <p className="help">Больше 100% делает тихого друга громче. Dadis запомнит громкость.</p>
           </dialog>
         </>
       )}

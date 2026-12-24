@@ -109,3 +109,20 @@ it("rejects corrupted audio settings", () => {
   );
   expect(store.load().audio).toEqual(defaultAudio);
 });
+
+it("remembers volumes of people and ignores damaged ones", () => {
+  const { store, values } = setup();
+  expect(store.loadVolume("person")).toBe(1);
+  store.saveVolume("person", 1.5);
+  store.saveVolume("other", 0.2);
+  store.saveVolume("other", 1);
+  const next = new LocalSettingsStore(fallback);
+  expect(next.loadVolume("person")).toBe(1.5);
+  expect(values.get("dadis-volumes")).toBe('{"person":1.5}');
+
+  values.set("dadis-volumes", '{"a":9,"b":"1","c":0}');
+  const damaged = new LocalSettingsStore(fallback);
+  expect(["a", "b", "c"].map((person) => damaged.loadVolume(person))).toEqual([1, 1, 0]);
+  values.set("dadis-volumes", "{");
+  expect(new LocalSettingsStore(fallback).loadVolume("a")).toBe(1);
+});
