@@ -44,6 +44,7 @@ describe("LiveKitVoiceAccess", () => {
     [400, "invalidInput"],
     [401, "accessDenied"],
     [403, "accessDenied"],
+    [404, "accessDenied"],
     [500, "server"],
   ] as const)("preserves HTTP %i with a distinct error category", async (status, kind) => {
     vi.stubGlobal("fetch", async () => new Response(null, { status }));

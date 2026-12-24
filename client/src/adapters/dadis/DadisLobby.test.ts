@@ -6,6 +6,7 @@ const key = "u1.test-device-key_1234";
 const group = { id: "dd6c439a-fad2-4726-bc75-f7af3c8dd4b1", name: "Друзья" };
 const origin = "https://lobby.example.test";
 const sockets: Socket[] = [];
+const checkAccount = vi.fn();
 let lobby: DadisLobby;
 
 class Socket {
@@ -32,7 +33,8 @@ class Socket {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("WebSocket", Socket);
-  lobby = new DadisLobby(origin, () => key);
+  checkAccount.mockClear();
+  lobby = new DadisLobby(origin, () => key, checkAccount);
 });
 
 afterEach(() => {
@@ -120,7 +122,7 @@ it("uses server-authoritative groups and exposes command errors without dropping
 it("rejects malformed group data without retaining stale credentials or arbitrary errors", () => {
   for (const event of [
     null,
-    { type: "error", code: "unknown" },
+    { groups: [group] },
     { type: "groups", groups: [group, group] },
     { type: "groups", groups: [{ ...group, id: "/" }] },
     { type: "groups", groups: [{ ...group, name: "" }] },
@@ -131,6 +133,15 @@ it("rejects malformed group data without retaining stale credentials or arbitrar
     expect(lobby.getSnapshot()).toEqual({ phase: "offline", groups: [], error: "invalid_message" });
     expect(lobby.voiceToken(group.id)).toBeUndefined();
   }
+});
+
+it("ignores what only a newer version knows", () => {
+  const socket = join();
+  const state = lobby.getSnapshot();
+  socket.emit({ type: "presence", people: [] });
+  expect(lobby.getSnapshot()).toBe(state);
+  socket.emit({ type: "error", code: "unknown" });
+  expect(lobby.getSnapshot()).toEqual({ phase: "online", groups: [group], error: "server" });
 });
 
 it("redacts constructor errors and does not retry rejected initial credentials", () => {
@@ -149,6 +160,8 @@ it("redacts constructor errors and does not retry rejected initial credentials",
   sockets[0].onerror?.();
   expect(lobby.getSnapshot().phase).toBe("offline");
   expect(vi.getTimerCount()).toBe(0);
+  // The computer may have been signed out elsewhere, but the browser does not say so.
+  expect(checkAccount).toHaveBeenCalledTimes(2);
 });
 
 it("times out a silent initial connection even if a stray pong arrives", () => {
@@ -175,17 +188,34 @@ it("preserves the sidebar during a brief outage, clears voice access and never r
   expect(next.send).not.toHaveBeenCalled();
 });
 
-it("closes failed sends and stops after three consecutive unsuccessful retries", () => {
+it("closes failed sends and keeps trying until the server is back", () => {
   const socket = join();
   socket.send.mockImplementationOnce(() => {
     throw new Error("offline");
   });
   lobby.remove(group.id);
   expect(socket.close).toHaveBeenCalledOnce();
-  vi.runAllTimers();
-  expect(sockets).toHaveLength(4);
-  expect(lobby.getSnapshot()).toEqual({ phase: "offline", groups: [], error: "timeout" });
+  expect(checkAccount).not.toHaveBeenCalled();
+  const failures = [
+    (next: Socket) => next.onerror?.(),
+    (next: Socket) => next.emit({ type: "error", code: "server" }),
+    () => vi.advanceTimersByTime(15_000),
+    (next: Socket) => next.onclose?.(),
+    (next: Socket) => next.onclose?.(),
+  ];
+  [500, 1500, 4000, 10_000, 10_000].forEach((pause, i) => {
+    vi.advanceTimersByTime(pause - 1);
+    expect(sockets).toHaveLength(i + 1);
+    vi.advanceTimersByTime(1);
+    expect(sockets).toHaveLength(i + 2);
+    failures[i](sockets.at(-1)!);
+    expect(lobby.getSnapshot()).toEqual({ phase: "reconnecting", groups: [group], error: null });
+    expect(checkAccount).toHaveBeenCalledTimes(i + 1);
+  });
   expect(lobby.voiceToken(group.id)).toBeUndefined();
+  vi.advanceTimersByTime(10_000);
+  sockets.at(-1)!.emit({ type: "groups", groups: [group] });
+  expect(lobby.getSnapshot().phase).toBe("online");
 });
 
 it("checks idle sockets for ping/pong and cancels recovery on logout", () => {

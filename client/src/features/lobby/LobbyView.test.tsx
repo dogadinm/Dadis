@@ -49,9 +49,11 @@ function setup(initial: Partial<LobbySnapshot> = {}) {
   }));
   const join = vi.fn<VoiceEngine["join"]>(async () => {});
   const leave = vi.fn<VoiceEngine["leave"]>(async () => {});
+  let disconnect = () => {};
   const session = new VoiceSession({
     access: { request },
-    createEngine: ({ onChange }) => {
+    createEngine: ({ onChange, onDisconnected }) => {
+      disconnect = onDisconnected;
       const show = (micOn: boolean) =>
         onChange({
           phase: "connected",
@@ -100,7 +102,8 @@ function setup(initial: Partial<LobbySnapshot> = {}) {
   }
 
   const { unmount } = render(<Owner />);
-  return { lobby, chat, update, request, join, leave, session, unmount };
+  const lose = () => act(async () => disconnect());
+  return { lobby, chat, update, request, join, leave, lose, session, unmount };
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -131,6 +134,16 @@ it("carries the microphone choice into the next group and back to the lobby", as
   await press("Лобби");
   expect(screen.getByRole("heading", { name: "Лобби" })).toBeTruthy();
   expect(button("Микрофон при входе в группу").getAttribute("aria-pressed")).toBe("false");
+});
+
+it("keeps the microphone choice when the call ends by itself", async () => {
+  const { session, join, lose } = setup();
+  await enterGames();
+  await act(() => session.setMicEnabled(false));
+  await lose();
+  expect(screen.getByRole("heading", { name: "Лобби" })).toBeTruthy();
+  await enterGames();
+  expect(join).toHaveBeenLastCalledWith("wss://media.test", "test", { micEnabled: false });
 });
 
 it("returns to the lobby when the chosen group disappears before the call starts", async () => {
@@ -179,14 +192,14 @@ it("does not join a group that changed while the previous call was ending", asyn
   expect(session.getSnapshot().phase).toBe("disconnected");
 });
 
-it("keeps the call while the lobby reconnects and ends it when the lobby is lost", async () => {
+it("keeps the call while the lobby reconnects and ends it when the lobby is closed", async () => {
   const { update, leave, session } = setup();
   await enterGames();
   update({ phase: "reconnecting" });
   expect(screen.getByText("Восстанавливаем соединение с лобби…")).toBeTruthy();
   expect(session.getSnapshot().phase).toBe("connected");
 
-  await act(async () => update({ phase: "offline", groups: [], error: "connection" }));
+  await act(async () => update({ phase: "offline", groups: [], error: "invalid_message" }));
   expect(leave).toHaveBeenCalledOnce();
   expect(screen.getByText("Лобби недоступно")).toBeTruthy();
 });

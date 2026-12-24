@@ -87,15 +87,15 @@ it("records call phases and errors without private details", async () => {
   // DOMException is an Error in browsers, but not in jsdom.
   const cause = Object.assign(new Error("wss://private.test"), { name: "NotFoundError" });
   events.onError?.(new VoiceError("microphone", cause));
-  events.onDisconnected();
+  await session.leave();
 
   expect(texts(diagnostics)).toEqual([
     "connecting",
     "connected",
     "reconnecting",
     "error: microphone (NotFoundError)",
+    "disconnecting",
     "disconnected",
-    "error: disconnected",
   ]);
   expect(diagnostics.getSnapshot().reconnects).toBe(1);
   const peer = fakePeer(1, 1);
@@ -105,6 +105,37 @@ it("records call phases and errors without private details", async () => {
   expect(report).toContain("Dadis 1.2.3");
   expect(report).toContain("Маршрут: srflx");
   expect(report).not.toMatch(/private|secret|Alex|192\.0\.2/i);
+});
+
+it("counts an interruption once and does not repeat the same error", async () => {
+  const events: VoiceEvents[] = [];
+  const request = vi.fn(async (room: string, name: string) => ({ room, name, url: "", token: "" }));
+  const session = new VoiceSession({
+    access: { request },
+    createEngine: (callbacks) => {
+      events.push(callbacks);
+      const snapshot = { members: [], deafened: false, playbackBlocked: false };
+      const join = async () => callbacks.onChange({ phase: "connected", ...snapshot });
+      return { join, leave: async () => {} } as never;
+    },
+    rejoin: { connected() {}, nextDelay: () => 1000, reset() {} },
+  });
+  const diagnostics = create();
+  await session.join("Room", "Alex", { micEnabled: false });
+  diagnostics.watchSession(session);
+  for (let i = 0; i < 3; i++) request.mockRejectedValueOnce(new VoiceError("network"));
+  events[0].onDisconnected();
+  await vi.advanceTimersByTimeAsync(4000);
+  const interruption = ["rejoining", "error: disconnected", "error: network", "connected"];
+  expect(texts(diagnostics)).toEqual(interruption);
+  expect(diagnostics.getSnapshot().reconnects).toBe(1);
+
+  const audio = { members: [], deafened: false, playbackBlocked: false };
+  events[1].onChange({ phase: "reconnecting", ...audio });
+  events[1].onDisconnected();
+  expect(texts(diagnostics).slice(4)).toEqual(["reconnecting", "rejoining", "error: disconnected"]);
+  expect(diagnostics.getSnapshot().reconnects).toBe(2);
+  await session.leave();
 });
 
 function watchLobby(diagnostics: Diagnostics) {

@@ -255,6 +255,20 @@ it("reports external microphone changes and reconnecting from the SDK", async ()
   expect(snapshot()?.phase).toBe("connected");
 });
 
+it("does not take a microphone removed by the SDK for a muted one", async () => {
+  const { room, join, onChange, onDisconnected, snapshot } = setup();
+  await join();
+  onChange.mockClear();
+  // This is how the SDK closes a call that the server has ended.
+  room.localParticipant.isMicrophoneEnabled = false;
+  room.emit("LocalTrackUnpublished");
+  room.state = "disconnected";
+  room.emit("ConnectionStateChanged");
+  room.emit("Disconnected");
+  expect(onDisconnected).toHaveBeenCalledOnce();
+  expect(snapshot()).toBeUndefined();
+});
+
 it("reports disconnection once and ignores late events", async () => {
   const { room, join, onChange, onDisconnected } = setup();
   await join();

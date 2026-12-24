@@ -1,5 +1,6 @@
 export { VoiceSession, isMicEnabled } from "./VoiceSession";
 export type {
+  RejoinPolicy,
   VoiceCall,
   VoiceSessionJoinOptions,
   VoiceSessionOptions,

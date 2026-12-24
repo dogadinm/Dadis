@@ -5,7 +5,9 @@ const TOKEN_TIMEOUT_MS = 10_000;
 
 function responseError(status: number) {
   if (status === 400 || status === 422) return new VoiceError("invalidInput", undefined, status);
-  if (status === 401 || status === 403) return new VoiceError("accessDenied", undefined, status);
+  // The server answers 404 when the group no longer exists.
+  if (status === 401 || status === 403 || status === 404)
+    return new VoiceError("accessDenied", undefined, status);
   return new VoiceError("server", undefined, status);
 }
 

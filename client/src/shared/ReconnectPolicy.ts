@@ -1,8 +1,7 @@
-const delays = [500, 1500, 4000];
+const delays = [500, 1500, 4000, 10_000];
 const stableAfterMs = 30_000;
 
-// When to restore a lost connection and when to give up. The lobby and the call share this policy:
-// losing the lobby also ends the call, so patience in only one of them would have no effect.
+// How long to wait before restoring a lost connection. The lobby and the call follow the same rule.
 export class ReconnectPolicy {
   private attempts = 0;
   private connectedAt?: number;
@@ -11,13 +10,13 @@ export class ReconnectPolicy {
     this.connectedAt = Date.now();
   }
 
-  // The pause before the next attempt, or undefined when there are no attempts left.
-  nextDelay(): number | undefined {
-    // Only a connection that was stable for a while earns a new set of attempts.
+  // The longest pause repeats until the connection is back.
+  nextDelay() {
+    // Only a connection that was stable for a while earns the short pauses again.
     if (this.connectedAt !== undefined && Date.now() - this.connectedAt > stableAfterMs)
       this.attempts = 0;
     this.connectedAt = undefined;
-    return delays[this.attempts++];
+    return delays[Math.min(this.attempts++, delays.length - 1)];
   }
 
   reset() {

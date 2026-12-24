@@ -1,6 +1,7 @@
 // Test calls in the groups. run.mjs starts the server and LiveKit for it.
 import assert from "node:assert/strict";
 import { withDesktop } from "./support/desktop.mjs";
+import { dropFromCall } from "./support/livekit.mjs";
 import {
   amplification,
   remote,
@@ -226,6 +227,48 @@ async function reconnect(page) {
   await page.getByText("На связи").waitFor();
 }
 
+// The SDK does not restore a call that the server has ended. Dadis must join again by itself.
+async function fallOut(page, name) {
+  await Promise.all([
+    page.getByText("Переподключение…").waitFor(),
+    dropFromCall(name),
+  ]);
+  await page.getByText("На связи").waitFor();
+}
+
+async function returnToCall(page, peer, name) {
+  await page.evaluate(() => {
+    window.notes = [];
+  });
+  await fallOut(page, name);
+  await page.waitForSelector('#mic-btn[aria-pressed="true"]:enabled');
+  await Promise.all([sound(page), sound(peer), waitForRemoteMic(peer, true)]);
+  const [first, second, third, fourth, ...more] = await page.evaluate(
+    () => window.notes,
+  );
+  assert.ok(first > second && third < fourth, "Expected to leave and to join");
+  assert.deepEqual(more, []);
+
+  await page.click("#mic-btn");
+  await waitForRemoteMic(peer, false);
+  const captures = await page.evaluate(() => window.captureRequests);
+  await fallOut(page, name);
+  await Promise.all([sound(page), waitForRemoteMic(peer, false)]);
+  assert.equal(await page.getAttribute("#mic-btn", "aria-pressed"), "false");
+  // Without the microphone there is nothing to send, not even silence.
+  assert.equal(await peer.locator("audio").count(), 0);
+  assert.equal(
+    await page.evaluate(() => window.captureRequests),
+    captures,
+    "A muted microphone was opened on return",
+  );
+  await page.click("#mic-btn");
+  await Promise.all([sound(peer), waitForRemoteMic(peer, true)]);
+  console.log(
+    "PASS: returned to an ended call by itself, with an open and with a muted microphone",
+  );
+}
+
 async function openAudioSettings(page) {
   await page.click(".server-toggle");
   await page.click("#audio-tab");
@@ -426,6 +469,8 @@ async function voiceActivation(browser, peer) {
     await checkGate(false);
     await reconnect(page);
     await checkGate(false);
+    await fallOut(page, "Eve");
+    await checkGate(false);
 
     // Lower the threshold without changing the quiet tone or reopening the microphone.
     const captures = await page.evaluate(() => window.captureRequests);
@@ -581,6 +626,10 @@ async function testPair(browser, app) {
   console.log(
     "PASS: signaling reconnected and audio received after simulated outage",
   );
+  await returnToCall(b, a, "Bob");
+  await a.evaluate(() => {
+    window.notes = [];
+  });
 
   await leave(a);
   await b.waitForFunction(

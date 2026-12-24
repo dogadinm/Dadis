@@ -4,20 +4,13 @@ import { ReconnectPolicy } from "./ReconnectPolicy";
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function remainingDelays(policy: ReconnectPolicy) {
-  const delays = [];
-  for (let delay = policy.nextDelay(); delay !== undefined; delay = policy.nextDelay())
-    delays.push(delay);
-  return delays;
-}
-
-it("gives up after three attempts with growing pauses", () => {
+it("never gives up, but waits longer after every failure", () => {
   const policy = new ReconnectPolicy();
   policy.connected();
-  expect(remainingDelays(policy)).toEqual([500, 1500, 4000]);
-  expect(policy.nextDelay()).toBeUndefined();
+  const pauses = Array.from({ length: 6 }, () => policy.nextDelay());
+  expect(pauses).toEqual([500, 1500, 4000, 10_000, 10_000, 10_000]);
   policy.reset();
-  expect(remainingDelays(policy)).toEqual([500, 1500, 4000]);
+  expect(policy.nextDelay()).toBe(500);
 });
 
 it("starts over only after the connection was stable for more than 30 seconds", () => {

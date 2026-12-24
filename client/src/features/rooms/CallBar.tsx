@@ -14,7 +14,6 @@ export function CallBar({
   onLeave,
 }: Omit<CallPanelProps, "onVolumeChange">) {
   const micOn = isMicEnabled(call);
-  const disabled = busy || reconnecting;
   return (
     <div id="call-bar" role="group" aria-label="Текущий звонок">
       <div className="card-copy">
@@ -24,14 +23,20 @@ export function CallBar({
         <strong title={call.room}>{call.room}</strong>
       </div>
       {call.playbackBlocked && (
-        <button type="button" className="call-bar-sound" disabled={disabled} onClick={onRetryPlayback}>
+        <button
+          type="button"
+          className="call-bar-sound"
+          disabled={busy || reconnecting}
+          onClick={onRetryPlayback}
+        >
           Запустить звук
         </button>
       )}
       <div className="controls">
         <CallControls
           talk={talk}
-          disabled={disabled}
+          busy={busy}
+          reconnecting={reconnecting}
           micOn={micOn}
           deafened={call.deafened}
           onMic={() => onMic(!micOn)}

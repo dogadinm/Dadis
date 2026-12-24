@@ -33,7 +33,9 @@ export class CallSounds {
 
     session.subscribe(() => {
       const { phase, call } = session.getSnapshot();
-      if (!call) {
+      // A short interruption passes in silence. After a longer one the user has fallen out of the
+      // call, and hears when it comes back.
+      if (!call || phase === "rejoining") {
         wait();
         if (known) notify("left");
         known = undefined;

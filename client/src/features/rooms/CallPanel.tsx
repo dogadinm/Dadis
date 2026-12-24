@@ -30,7 +30,6 @@ export function CallPanel({
   onLeave,
 }: CallPanelProps) {
   const micOn = isMicEnabled(call);
-  const disabled = busy || reconnecting;
   const activation = call.voiceActive !== undefined && micOn && !reconnecting;
   return (
     <div id="call-panel">
@@ -49,7 +48,8 @@ export function CallPanel({
         controls={
           <CallControls
             talk={talk}
-            disabled={disabled}
+            busy={busy}
+            reconnecting={reconnecting}
             micOn={micOn}
             deafened={call.deafened}
             onMic={() => onMic(!micOn)}
@@ -63,7 +63,7 @@ export function CallPanel({
       {call.playbackBlocked && (
         <div className="playback-warning" role="status">
           <span>Воспроизведение звука приостановлено.</span>
-          <button type="button" disabled={disabled} onClick={onRetryPlayback}>
+          <button type="button" disabled={busy || reconnecting} onClick={onRetryPlayback}>
             Запустить звук
           </button>
         </div>

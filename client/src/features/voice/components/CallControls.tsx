@@ -4,7 +4,8 @@ import { PushToTalkButton, type TalkBinding } from "./PushToTalkButton";
 
 interface CallControlsProps {
   talk?: TalkBinding;
-  disabled: boolean;
+  busy: boolean;
+  reconnecting: boolean;
   micOn: boolean;
   deafened: boolean;
   onMic: () => void;
@@ -14,26 +15,29 @@ interface CallControlsProps {
 
 export function CallControls({
   talk,
-  disabled,
+  busy,
+  reconnecting,
   micOn,
   deafened,
   onMic,
   onAudio,
   onLeave,
 }: CallControlsProps) {
+  // Talking needs the connection. The switches do not: they decide how the call comes back.
+  const cannotTalk = busy || reconnecting || deafened;
   return (
     <>
       {talk ? (
         <PushToTalkButton
-          key={disabled || deafened ? "disabled" : talk.keyCode}
+          key={cannotTalk ? "disabled" : talk.keyCode}
           {...talk}
-          disabled={disabled || deafened}
+          disabled={cannotTalk}
           micOn={micOn}
         />
       ) : (
         <button
           id="mic-btn"
-          disabled={disabled}
+          disabled={busy}
           className={micOn ? "round" : "round off"}
           aria-pressed={micOn}
           aria-label="Микрофон"
@@ -45,7 +49,7 @@ export function CallControls({
       )}
       <button
         id="deaf-btn"
-        disabled={disabled}
+        disabled={busy}
         className={deafened ? "round off" : "round"}
         aria-pressed={!deafened}
         aria-label="Звук"

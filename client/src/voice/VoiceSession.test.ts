@@ -1,9 +1,10 @@
 // @vitest-environment node
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   VoiceError,
   VoiceSession,
   isMicEnabled,
+  type RejoinPolicy,
   type RoomAccessProvider,
   type VoiceEngine,
   type VoiceEvents,
@@ -26,15 +27,17 @@ const accessFor = (room: string, name: string) => ({
   token: "test",
 });
 
-function setup() {
+function setup(rejoin?: RejoinPolicy) {
   const request = vi.fn<RoomAccessProvider["request"]>(async (room, name) => accessFor(room, name));
   const connect = vi.fn<VoiceEngine["join"]>().mockResolvedValue(undefined);
   const createEngine = vi.fn((events: VoiceEvents) => {
+    let joined = false;
     let micOn = false;
     let deafened = false;
     let phase: VoiceSnapshot["phase"] = "connected";
     function publish(next = phase) {
       phase = next;
+      if (!joined) return;
       events.onChange({
         phase,
         members: [{ id: "local", name: "Alex", isLocal: true, speaking: false, volume: 1, micOn }],
@@ -46,6 +49,7 @@ function setup() {
       publish,
       async join(url: string, token: string, options?: VoiceJoinOptions) {
         await connect(url, token, options);
+        joined = true;
         micOn = options?.micEnabled ?? true;
         publish();
       },
@@ -70,8 +74,13 @@ function setup() {
       retryPlayback: vi.fn(async () => {}),
     };
   });
-  const session = new VoiceSession({ createEngine, access: { request } });
-  return { session, request, createEngine, connect };
+  const session = new VoiceSession({ createEngine, access: { request }, rejoin });
+  // The connection with this number, counted from zero.
+  const connection = (index: number) => ({
+    events: createEngine.mock.calls[index][0],
+    engine: createEngine.mock.results[index].value,
+  });
+  return { session, request, createEngine, connect, connection };
 }
 
 async function joinMuted() {
@@ -456,7 +465,13 @@ it("follows engine reconnections and releases the active call on disconnection",
   engine.publish("connected");
   expect(session.getSnapshot().phase).toBe("connected");
   createEngine.mock.calls[0][0].onDisconnected();
-  expect(session.getSnapshot()).toMatchObject({ phase: "disconnected", call: null, busy: false });
+  await vi.waitFor(() => expect(session.getSnapshot().phase).toBe("disconnected"));
+  expect(session.getSnapshot()).toMatchObject({
+    call: null,
+    busy: false,
+    error: { kind: "disconnected" },
+  });
+  expect(engine.leave).toHaveBeenCalledOnce();
 });
 
 it("keeps the previous snapshot intact and restores playback on explicit unmute", async () => {
@@ -534,4 +549,273 @@ it("passes the access code only to the access provider", async () => {
   expect(request).toHaveBeenCalledWith("lobby", "Alex", expect.any(AbortSignal), "private");
   expect(connect).toHaveBeenCalledWith("wss://media.test", "test", { micEnabled: false });
   expect(JSON.stringify(session.getSnapshot())).not.toContain("private");
+});
+
+describe("after a lost connection", () => {
+  const pause = 1000;
+  const mic = (session: VoiceSession) => isMicEnabled(session.getSnapshot().call);
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function joined(options: Parameters<VoiceSession["join"]>[2] = { micEnabled: true }) {
+    const rejoin = { connected: vi.fn(), nextDelay: vi.fn(() => pause), reset: vi.fn() };
+    const test = setup(rejoin);
+    expect(await test.session.join("lobby", "Alex", options)).toBe(true);
+    return { ...test, rejoin, next: () => vi.advanceTimersByTimeAsync(pause) };
+  }
+
+  it("returns to the room by itself with the same microphone", async () => {
+    const { session, request, connect, connection, rejoin, next } = await joined({
+      micEnabled: true,
+      accessCode: "private",
+      voiceThresholdDb: -40,
+    });
+    const { events, engine } = connection(0);
+    events.onDisconnected();
+    events.onDisconnected();
+    expect(engine.leave).toHaveBeenCalledOnce();
+    expect(session.getSnapshot()).toMatchObject({
+      phase: "rejoining",
+      busy: false,
+      error: { kind: "disconnected" },
+      call: { room: "lobby", members: [{ name: "Alex", micOn: true }] },
+    });
+    expect(request).toHaveBeenCalledOnce();
+
+    await next();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith("lobby", "Alex", expect.any(AbortSignal), "private");
+    // A broken microphone must not keep the user out of the call.
+    expect(connect).toHaveBeenLastCalledWith("wss://media.test", "test", {
+      micEnabled: false,
+      voiceThresholdDb: -40,
+    });
+    expect(connection(1).engine.setMicEnabled).toHaveBeenCalledExactlyOnceWith(true);
+    expect(session.getSnapshot()).toMatchObject({ phase: "connected", busy: false, error: null });
+    expect(mic(session)).toBe(true);
+    expect(rejoin.reset).toHaveBeenCalledOnce();
+    expect(rejoin.connected).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(session.getSnapshot())).not.toContain("private");
+  });
+
+  it("returns muted and deafened, and with the devices chosen during the call", async () => {
+    const { session, connect, connection, next } = await joined();
+    const devices = { inputId: "usb", outputId: "headphones" };
+    await session.setDevices(devices);
+    await session.setVoiceActivation(-30);
+    await session.setDeafened(true);
+    connection(0).events.onDisconnected();
+    expect(session.getSnapshot().call).toMatchObject({ deafened: true, members: [{ micOn: false }] });
+
+    await next();
+    const { engine } = connection(1);
+    expect(connect).toHaveBeenLastCalledWith("wss://media.test", "test", {
+      micEnabled: false,
+      voiceThresholdDb: -30,
+      devices,
+    });
+    // Nobody may be heard even for a moment.
+    expect(engine.setDeafened).toHaveBeenCalledExactlyOnceWith(true);
+    expect(engine.setDeafened.mock.invocationCallOrder[0]).toBeLessThan(
+      connect.mock.invocationCallOrder[1],
+    );
+    expect(engine.setMicEnabled).not.toHaveBeenCalled();
+    expect(session.getSnapshot()).toMatchObject({ phase: "connected", call: { deafened: true } });
+    expect(mic(session)).toBe(false);
+  });
+
+  it("keeps trying while the server is out of reach, but not when it refuses", async () => {
+    const { session, request, connect, connection, createEngine, next } = await joined();
+    connection(0).events.onDisconnected();
+    for (const kind of ["network", "server"] as const) {
+      request.mockRejectedValueOnce(new VoiceError(kind));
+      await next();
+      expect(session.getSnapshot()).toMatchObject({ phase: "rejoining", error: { kind } });
+    }
+    expect(createEngine).toHaveBeenCalledOnce();
+    connect.mockImplementationOnce(async () => {
+      // The SDK reports the failure twice.
+      connection(1).events.onDisconnected();
+      throw new Error("No signal");
+    });
+    await next();
+    expect(connection(1).engine.leave).toHaveBeenCalledOnce();
+    expect(session.getSnapshot()).toMatchObject({ phase: "rejoining", error: { kind: "connection" } });
+
+    request.mockRejectedValueOnce(new VoiceError("accessDenied"));
+    await next();
+    expect(session.getSnapshot()).toMatchObject({
+      phase: "disconnected",
+      call: null,
+      error: { kind: "accessDenied" },
+    });
+    expect(request).toHaveBeenCalledTimes(5);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await session.join("lobby", "Alex")).toBe(true);
+  });
+
+  it("does not repeat a failed first attempt", async () => {
+    const { session, request } = await joined();
+    await session.leave();
+    request.mockRejectedValueOnce(new VoiceError("network"));
+    expect(await session.join("lobby", "Alex")).toBe(false);
+    expect(session.getSnapshot()).toMatchObject({ phase: "disconnected", error: { kind: "network" } });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stops trying when the user leaves", async () => {
+    const { session, request, connect, connection, next } = await joined();
+    connection(0).events.onDisconnected();
+    await session.leave();
+    expect(session.getSnapshot()).toMatchObject({ phase: "disconnected", error: null });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(connection(0).engine.leave).toHaveBeenCalledOnce();
+
+    await session.join("lobby", "Alex");
+    connection(1).events.onDisconnected();
+    const answer = pending<ReturnType<typeof accessFor>>();
+    request.mockReturnValueOnce(answer.promise);
+    await next();
+    await session.leave();
+    expect(request.mock.lastCall![2].aborted).toBe(true);
+    answer.resolve(accessFor("lobby", "Alex"));
+    await next();
+
+    await session.join("lobby", "Alex");
+    connection(2).events.onDisconnected();
+    const signal = pending<void>();
+    connect.mockReturnValueOnce(signal.promise);
+    await next();
+    await session.leave();
+    expect(connection(3).engine.leave).toHaveBeenCalledOnce();
+    signal.resolve();
+    await next();
+    expect(session.getSnapshot()).toMatchObject({ phase: "disconnected", call: null });
+  });
+
+  it("lets the user change the switches until the connection is back", async () => {
+    const { session, connection, next } = await joined();
+    const { events, engine } = connection(0);
+    engine.publish("reconnecting");
+    await session.setMicEnabled(false);
+    // Silence takes effect at once, speaking waits for the connection.
+    expect(engine.setMicEnabled).toHaveBeenCalledExactlyOnceWith(false);
+    expect(mic(session)).toBe(false);
+    await session.setMicEnabled(true);
+    expect(engine.setMicEnabled).toHaveBeenCalledOnce();
+    expect(mic(session)).toBe(true);
+    engine.publish("connected");
+    await next();
+    expect(engine.setMicEnabled.mock.calls).toEqual([[false], [true]]);
+    expect(session.getSnapshot()).toMatchObject({ phase: "connected", busy: false });
+    expect(mic(session)).toBe(true);
+
+    events.onDisconnected();
+    await session.setDeafened(true);
+    expect(session.getSnapshot()).toMatchObject({ phase: "rejoining", call: { deafened: true } });
+    expect(mic(session)).toBe(false);
+    await session.setDeafened(false);
+    expect(mic(session)).toBe(false);
+    await next();
+    expect(session.getSnapshot()).toMatchObject({ phase: "connected", call: { deafened: false } });
+    expect(connection(1).engine.setMicEnabled).not.toHaveBeenCalled();
+  });
+
+  it("tells a new engine about a change made while it connects", async () => {
+    const { session, connect, connection, next } = await joined();
+    connection(0).events.onDisconnected();
+    const signal = pending<void>();
+    connect.mockReturnValueOnce(signal.promise);
+    await next();
+    await session.setDeafened(true);
+    expect(connection(1).engine.setDeafened).toHaveBeenCalledExactlyOnceWith(true);
+    signal.resolve();
+    await next();
+    expect(session.getSnapshot()).toMatchObject({ phase: "connected", call: { deafened: true } });
+    expect(mic(session)).toBe(false);
+  });
+
+  it("mutes again if the engine comes back with an open microphone", async () => {
+    const { session, connection, next } = await joined();
+    const { engine } = connection(0);
+    engine.publish("reconnecting");
+    engine.setMicEnabled.mockRejectedValueOnce(new Error("No connection"));
+    await session.setMicEnabled(false);
+    engine.publish();
+    expect(mic(session)).toBe(false);
+    engine.publish("connected");
+    await next();
+    expect(engine.setMicEnabled.mock.calls).toEqual([[false], [false]]);
+    expect(mic(session)).toBe(false);
+  });
+
+  it("stays in the call when the microphone fails, and does not try it again", async () => {
+    const { session, connection, createEngine, next } = await joined();
+    connection(0).events.onDisconnected();
+    const create = createEngine.getMockImplementation()!;
+    createEngine.mockImplementationOnce((events) => {
+      const engine = create(events);
+      engine.setMicEnabled.mockRejectedValueOnce(new VoiceError("microphone"));
+      return engine;
+    });
+    await next();
+    expect(session.getSnapshot()).toMatchObject({
+      phase: "connected",
+      busy: false,
+      error: { kind: "microphone" },
+    });
+    expect(mic(session)).toBe(false);
+    connection(1).events.onDisconnected();
+    await next();
+    expect(session.getSnapshot().phase).toBe("connected");
+    expect(connection(2).engine.setMicEnabled).not.toHaveBeenCalled();
+  });
+
+  it("does not open a microphone that the engine has switched off", async () => {
+    const { session, connection, next } = await joined();
+    const { events, engine } = connection(0);
+    await engine.setMicEnabled(false);
+    events.onDisconnected();
+    await next();
+    expect(session.getSnapshot().phase).toBe("connected");
+    expect(connection(1).engine.setMicEnabled).not.toHaveBeenCalled();
+  });
+
+  it("releases push-to-talk and waits for a new press", async () => {
+    const { session, connection, next } = await joined({ micEnabled: false });
+    await session.setTalking(true);
+    expect(mic(session)).toBe(true);
+    connection(0).events.onDisconnected();
+    expect(mic(session)).toBe(false);
+    await session.setTalking(true);
+    await session.setTalking(false);
+    await next();
+    const { engine } = connection(1);
+    expect(engine.setMicEnabled).not.toHaveBeenCalled();
+    expect(engine.setTalkHeld).not.toHaveBeenCalled();
+    await session.setTalking(true);
+    expect(mic(session)).toBe(true);
+  });
+
+  it("forgets what the old connection has not finished", async () => {
+    const { session, connect, connection, next } = await joined();
+    const { events, engine } = connection(0);
+    const switched = pending<void>();
+    engine.setDevices.mockReturnValueOnce(switched.promise);
+    const switching = session.setDevices({ inputId: "usb", outputId: "" });
+    expect(session.getSnapshot().busy).toBe(true);
+    events.onDisconnected();
+    expect(session.getSnapshot()).toMatchObject({ phase: "rejoining", busy: false });
+    await next();
+    switched.resolve();
+    expect(await switching).toBe(false);
+    expect(connect.mock.lastCall![2]?.devices).toBeUndefined();
+
+    const state = session.getSnapshot();
+    engine.publish("reconnecting");
+    events.onError?.(new VoiceError("activation"));
+    events.onDisconnected();
+    expect(session.getSnapshot()).toBe(state);
+  });
 });

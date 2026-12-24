@@ -48,12 +48,13 @@ export function isMessage(value: unknown): value is ChatMessage {
   );
 }
 
-function isErrorCode(value: unknown): value is LobbyErrorCode {
-  return typeof value === "string" && Object.hasOwn(errorCodes, value);
+function isErrorCode(value: string): value is LobbyErrorCode {
+  return Object.hasOwn(errorCodes, value);
 }
 
-// Returns undefined for anything that does not follow the protocol.
-export function parseEvent(data: unknown): LobbyEvent | undefined {
+// Returns undefined for anything that does not follow the protocol, and null for an event that
+// only a newer version of Dadis knows.
+export function parseEvent(data: unknown): LobbyEvent | null | undefined {
   if (typeof data !== "string") return;
   let message: Record<string, unknown>;
   try {
@@ -63,17 +64,21 @@ export function parseEvent(data: unknown): LobbyEvent | undefined {
   }
   if (!message || typeof message !== "object") return;
   const { type, groups, code, group, id } = message;
-  if (
-    type === "groups" &&
-    Array.isArray(groups) &&
-    groups.length <= GROUP_LIMIT &&
-    groups.every(isGroup)
-  ) {
-    if (new Set(groups.map((group) => group.id)).size !== groups.length) return;
-    return { type, groups: groups.map(({ id, name }) => ({ id, name })) };
+  switch (type) {
+    case "groups":
+      if (!Array.isArray(groups) || groups.length > GROUP_LIMIT || !groups.every(isGroup)) return;
+      if (new Set(groups.map((group) => group.id)).size !== groups.length) return;
+      return { type, groups: groups.map(({ id, name }) => ({ id, name })) };
+    case "error":
+      if (typeof code !== "string") return;
+      return { type, code: isErrorCode(code) ? code : "server" };
+    case "message":
+      if (typeof group !== "string" || !isMessage(message.message)) return;
+      return { type, group, message: message.message };
+    case "removed":
+      if (typeof group !== "string" || typeof id !== "string") return;
+      return { type, group, id };
+    default:
+      return typeof type === "string" ? null : undefined;
   }
-  if (type === "error" && isErrorCode(code)) return { type, code };
-  if (typeof group !== "string") return;
-  if (type === "message" && isMessage(message.message)) return { type, group, message: message.message };
-  if (type === "removed" && typeof id === "string") return { type, group, id };
 }

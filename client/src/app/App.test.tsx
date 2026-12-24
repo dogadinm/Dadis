@@ -41,34 +41,32 @@ function setup({
     token: "test",
   }));
   const connect = vi.fn<VoiceEngine["join"]>();
-  const leave = vi.fn<VoiceEngine["leave"]>();
+  const leave = vi.fn<VoiceEngine["leave"]>(async () => {});
+  let disconnect = () => {};
   const session = new VoiceSession({
     access: { request },
-    createEngine: (events) => ({
-      async join(url, token, options) {
-        await connect(url, token, options);
+    rejoin: { connected() {}, nextDelay: () => 0, reset() {} },
+    createEngine: (events) => {
+      disconnect = events.onDisconnected;
+      const show = (micOn: boolean) =>
         events.onChange({
           phase: "connected",
-          members: [
-            {
-              id: "local",
-              name: "Вася",
-              isLocal: true,
-              micOn: options?.micEnabled ?? true,
-              speaking: false,
-              volume: 1,
-            },
-          ],
+          members: [{ id: "local", name: "Вася", isLocal: true, micOn, speaking: false, volume: 1 }],
           deafened: false,
           playbackBlocked: false,
         });
-      },
-      leave,
-      setMicEnabled: vi.fn(),
-      setDeafened: vi.fn(),
-      setUserVolume: vi.fn(),
-      retryPlayback: vi.fn(),
-    }),
+      return {
+        async join(url, token, options) {
+          await connect(url, token, options);
+          show(options?.micEnabled ?? true);
+        },
+        leave,
+        setMicEnabled: async (enabled) => show(enabled),
+        setDeafened: vi.fn(),
+        setUserVolume: vi.fn(),
+        retryPlayback: vi.fn(),
+      };
+    },
   });
   const { unmount } = render(
     <App
@@ -88,7 +86,8 @@ function setup({
       update={update}
     />,
   );
-  return { settingsStore, request, connect, leave, unmount, session };
+  const lose = () => act(async () => disconnect());
+  return { settingsStore, request, connect, leave, lose, unmount, session };
 }
 
 function openDialog(button: string, field: string) {
@@ -161,6 +160,32 @@ it("keeps the controls of the call under an open chat", async () => {
   expect(screen.getByLabelText("Сообщение")).toBeTruthy();
 });
 
+it("shows that the call is coming back and lets the user switch the microphone meanwhile", async () => {
+  const { request, lose } = setup();
+  fireEvent.click(screen.getByRole("button", { name: "Друзья" }));
+  await screen.findByText("На связи");
+  const mic = screen.getByRole("button", { name: "Микрофон" });
+  expect(mic.getAttribute("aria-pressed")).toBe("true");
+  let answer!: () => void;
+  const paused = new Promise<void>((resolve) => (answer = resolve));
+  request.mockImplementationOnce(async (room, name) => {
+    await paused;
+    return { room, name, url: "wss://media.test", token: "test" };
+  });
+
+  await lose();
+  expect(screen.getByText("Переподключение…")).toBeTruthy();
+  // The reason is in the diagnostics. Here it would only repeat the status.
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(mic.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(mic);
+  expect(mic.getAttribute("aria-pressed")).toBe("false");
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  await act(async () => answer());
+  await screen.findByText("На связи");
+  expect(mic.getAttribute("aria-pressed")).toBe("false");
+});
+
 function friendsAccount(phase: AccountSnapshot["phase"]) {
   let state: AccountSnapshot = { phase, name: "Вася", fresh: false, error: null };
   const listeners = new Set<() => void>();
@@ -219,12 +244,14 @@ it("opens the lobby under the name of the account and closes it after signing ou
   expect(account.close).toHaveBeenCalledOnce();
 });
 
-it("checks the account when the lobby does not let this computer in", () => {
-  const snapshot = { phase: "offline" as const, groups: [], error: "connection" as const };
-  const lobby = { ...friendsLobby(), getSnapshot: () => snapshot };
-  const { account } = friendsAccount("signed-in");
-  setup({ lobby, account });
-  expect(account.check).toHaveBeenCalledOnce();
+it("ends the call when this computer is signed out", async () => {
+  const { account, update } = friendsAccount("signed-in");
+  const { leave, session } = setup({ account });
+  fireEvent.click(screen.getByRole("button", { name: "Друзья" }));
+  await screen.findByText("На связи");
+  await act(async () => update({ phase: "signed-out", error: "signed_out" }));
+  expect(leave).toHaveBeenCalledOnce();
+  expect(session.getSnapshot().phase).toBe("disconnected");
 });
 
 it("explains why a call did not start and lets the user try again", async () => {

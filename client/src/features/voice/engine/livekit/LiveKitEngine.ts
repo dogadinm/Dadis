@@ -182,8 +182,9 @@ export class LiveKitEngine implements VoiceEngine {
       .on(RoomEvent.TrackUnmuted, update)
       .on(RoomEvent.TrackPublished, update)
       .on(RoomEvent.TrackUnpublished, update)
+      // LocalTrackUnpublished is not here on purpose. The SDK removes the microphone for a moment
+      // when it restores or closes the connection, but the user has not switched it off.
       .on(RoomEvent.LocalTrackPublished, update)
-      .on(RoomEvent.LocalTrackUnpublished, update)
       .on(RoomEvent.ActiveSpeakersChanged, update)
       .on(RoomEvent.AudioPlaybackStatusChanged, update)
       .on(RoomEvent.ConnectionStateChanged, () => {

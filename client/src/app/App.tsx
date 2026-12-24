@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import type { Account } from "../features/account/Account";
 import { AccountEntry } from "../features/account/AccountEntry";
 import { accountMessages } from "../features/account/accountMessages";
@@ -51,13 +51,6 @@ export default function App({
   const accountState = useAccount(account);
   const { name } = accountState;
   const lobbyState = useSyncExternalStore(lobby.subscribe, lobby.getSnapshot);
-
-  const lobbyLost = lobbyState.phase === "offline" && !!lobbyState.error;
-  useEffect(() => {
-    // The lobby refuses a computer that was signed out elsewhere, but cannot tell the reason.
-    if (lobbyLost) account.check();
-  }, [account, lobbyLost]);
-
   const updateState = useUpdate(update);
   const { mode, talkKey } = audio;
   const pushToTalk = mode === "ptt";
@@ -105,14 +98,11 @@ export default function App({
     talk: pushToTalk ? { keyCode: talkKey, shortcut, onHold } : undefined,
     call: { ...call, room: groupName ?? "Группа" },
     busy,
-    reconnecting: phase === "reconnecting",
+    reconnecting: phase !== "connected",
     onMic: (enabled: boolean) => void session.setMicEnabled(enabled),
     onAudio: (deafened: boolean) => void session.setDeafened(deafened),
     onRetryPlayback: () => void session.retryPlayback(),
-    onLeave: () => {
-      setStartMic(micOn);
-      void session.leave();
-    },
+    onLeave: () => void session.leave(),
   };
 
   // The lobby connects only when it is shown, so an update at the start interrupts nothing.
@@ -171,7 +161,8 @@ export default function App({
         ) : (
           <AccountEntry account={account} state={accountState} />
         )}
-        {error && (
+        {/* While the call comes back by itself, its status already says so. */}
+        {error && phase !== "rejoining" && (
           <p role="alert" id="status" className="error">
             {errorMessage(error)}
           </p>

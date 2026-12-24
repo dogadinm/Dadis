@@ -30,25 +30,31 @@ export function useGroupCall({
   const online = state.phase === "online";
   const active = voice.call?.room ?? (pending ? target?.id : undefined);
 
+  // The next call starts with the microphone as this one leaves it, however it ends.
+  const micOn = voice.call && isMicEnabled(voice.call);
+  useEffect(() => {
+    if (micOn !== null) onStartMic(micOn);
+  }, [micOn, onStartMic]);
+
   useEffect(
     () => () => {
       transition.current = null;
+      // The buttons of the call disappear together with the lobby.
+      void session.leave();
     },
-    [lobby],
+    [lobby, session],
   );
 
   useEffect(() => {
     // A group can disappear while leaving the previous call or requesting a microphone.
     if (state.phase === "offline" || (online && active && !state.groups.some((g) => g.id === active))) {
       transition.current = null;
-      if (voice.call) onStartMic(isMicEnabled(voice.call));
       if (voice.phase !== "disconnected") void session.leave();
     }
-  }, [active, online, session, state, voice.phase, voice.call, onStartMic]);
+  }, [active, online, session, state, voice.phase]);
 
   function home() {
     transition.current = null;
-    if (voice.call) onStartMic(isMicEnabled(voice.call));
     void session.leave();
     session.clearError();
   }
@@ -60,12 +66,9 @@ export function useGroupCall({
     const request = Symbol();
     transition.current = request;
     setTarget(group);
-    const mic = voice.call ? isMicEnabled(voice.call) : startMic;
+    const mic = micOn ?? startMic;
     try {
-      if (voice.call) {
-        onStartMic(mic);
-        await session.leave();
-      }
+      if (voice.call) await session.leave();
       if (
         transition.current !== request ||
         lobby.voiceToken(group.id) !== token ||

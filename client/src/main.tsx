@@ -19,6 +19,8 @@ import App from "./app/App";
 import { Diagnostics } from "./features/diagnostics/Diagnostics";
 import { CallSounds } from "./features/voice/CallSounds";
 import { LiveKitEngine } from "./features/voice/engine/livekit/LiveKitEngine";
+import { leaveAfterSleep } from "./features/voice/leaveAfterSleep";
+import { ReconnectPolicy } from "./shared/ReconnectPolicy";
 import { VoiceSession } from "./voice";
 import { version } from "../package.json";
 
@@ -45,11 +47,12 @@ const shortcut =
 const settingsStore = new LocalSettingsStore();
 const server = await findServer();
 const account = new DadisAccount(server.url, createAccountStore(), server.lobbyCode);
-const lobby = new DadisLobby(server.url, account.token);
+const lobby = new DadisLobby(server.url, account.token, account.check);
 const chat = new DadisChat(server.url, account.token, lobby);
 const session = new VoiceSession({
   access: new LiveKitVoiceAccess(server.url),
   createEngine: (events) => new LiveKitEngine(events, settingsStore, diagnostics),
+  rejoin: new ReconnectPolicy(),
 });
 diagnostics.watchAccount(account);
 diagnostics.watchLobby(lobby);
@@ -57,6 +60,7 @@ diagnostics.watchSession(session);
 new CallSounds((sound) => {
   void playCallSound(sound, settingsStore.load().audio.outputId);
 }).watch(session);
+leaveAfterSleep(session);
 if (isTauri()) reportCall(session);
 
 // Only Dadis.exe can update itself. A local build has no address of updates and finds nothing.

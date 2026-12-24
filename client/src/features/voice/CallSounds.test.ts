@@ -105,6 +105,19 @@ it("reports only real changes after a reconnect", () => {
   expect(sounds()).toEqual(["left"]);
 });
 
+it("plays when the user falls out of the call and comes back", () => {
+  const { show, join, sounds } = setup();
+  join(["bob"]);
+  show(["bob"], { phase: "reconnecting" });
+  expect(sounds()).toEqual([]);
+  // Every failed attempt changes the state of the session.
+  show([], { phase: "rejoining" });
+  show([], { phase: "rejoining" });
+  expect(sounds()).toEqual(["left"]);
+  show(["bob", "carol"]);
+  expect(sounds()).toEqual(["joined"]);
+});
+
 it("ignores a short reconnect of another person", () => {
   const { show, join, sounds } = setup();
   join(["bob"]);

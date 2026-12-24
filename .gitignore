@@ -15,6 +15,7 @@ Dadis.exe
 # Local development roadmap
 /ROADMAP.md
 /AGENTS.md
+/short_road.md
 
 # Local configuration and test dependencies
 .env.*

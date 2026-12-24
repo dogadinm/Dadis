@@ -56,8 +56,9 @@ export class Diagnostics implements ConnectionMonitor {
     session.subscribe(() => {
       const next = session.getSnapshot();
       if (next.phase !== phase) {
+        const lost = next.phase === "reconnecting" || next.phase === "rejoining";
+        if (lost && phase === "connected") this.update({ reconnects: this.state.reconnects + 1 });
         phase = next.phase;
-        if (phase === "reconnecting") this.update({ reconnects: this.state.reconnects + 1 });
         this.record("call", phase);
       }
       if (next.error !== error) {
@@ -112,6 +113,9 @@ export class Diagnostics implements ConnectionMonitor {
   };
 
   private record(source: DiagnosticSource, text: string) {
+    const last = this.state.events.at(-1);
+    // A long outage repeats the same error and would push everything else out of the list.
+    if (last?.source === source && last.text === text) return;
     const event = { id: this.nextId++, at: new Date(), source, text };
     this.update({ events: [...this.state.events, event].slice(-eventLimit) });
   }

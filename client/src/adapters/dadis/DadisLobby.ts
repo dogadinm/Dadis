@@ -22,6 +22,9 @@ export class DadisLobby implements Lobby {
     server: string,
     // The key of this computer from the account, while it is signed in.
     private readonly deviceToken: () => string | undefined,
+    // The browser hides why the server did not let it in. The account can find out whether this
+    // computer was signed out, so it is asked after every failed attempt.
+    private readonly checkAccount?: () => void,
   ) {
     this.origin = normalizeServerUrl(server);
   }
@@ -97,9 +100,11 @@ export class DadisLobby implements Lobby {
         return;
       }
       const event = parseEvent(data);
+      if (event === null) return;
       if (!event) return this.stop("invalid_message");
       if (event.type === "error") {
-        if (this.state.phase !== "online") return this.stop(event.code);
+        if (this.state.phase === "connecting") return this.stop(event.code);
+        if (this.state.phase === "reconnecting") return this.lost("connection");
         return this.update({ ...this.state, error: event.code });
       }
       if (event.type !== "groups") {
@@ -140,11 +145,13 @@ export class DadisLobby implements Lobby {
   }
 
   private lost(error: "timeout" | "connection") {
-    // Do not retry rejected initial credentials or replay outstanding commands.
-    const delay = this.state.phase === "connecting" ? undefined : this.reconnect.nextDelay();
-    if (delay === undefined) return this.stop(error);
+    const { phase } = this.state;
+    if (phase !== "online") this.checkAccount?.();
+    // The user sees at once that the first attempt has failed. A lobby that was open comes back
+    // by itself, without the commands that were lost with the connection.
+    if (phase === "connecting") return this.stop(error);
     this.closeSocket();
-    this.timer = setTimeout(() => this.open(), delay);
+    this.timer = setTimeout(() => this.open(), this.reconnect.nextDelay());
     this.update({ ...this.state, phase: "reconnecting", error: null });
   }
 
