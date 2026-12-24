@@ -2,15 +2,13 @@
 
 /// Display names and group names, in Unicode characters.
 pub const NAME_LIMIT: usize = 32;
-/// Names of direct rooms, in Unicode characters.
-pub const ROOM_LIMIT: usize = 64;
 
 const WINDOW_MS: u64 = 10_000;
 const MESSAGES_PER_WINDOW: u32 = 60;
 
 /// A trimmed value without control characters, or `None` when it is empty or too long.
 pub fn field(value: &str, max: usize) -> Option<&str> {
-    // Match the JavaScript trim used when issuing room invitations.
+    // Match the trim of JavaScript, so the client and the server see the same name.
     let text = value.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}');
     (!text.is_empty() && text.chars().count() <= max && !text.bytes().any(|b| b < 0x20))
         .then_some(text)

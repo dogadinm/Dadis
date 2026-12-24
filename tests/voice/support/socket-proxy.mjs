@@ -1,10 +1,10 @@
-// A TCP proxy in front of the local Worker that can break one connection of one client.
+// A TCP proxy in front of the local server that can break one connection of one client.
 import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 
-export async function startSocketProxy(workerOrigin) {
-  // A client has separate lobby and voice sockets. Identify each by its HTTP
-  // request line so a simulated TCP failure only affects the requested channel.
+export async function startSocketProxy(serverOrigin) {
+  // Every client has its own socket to the lobby. Identify each by its HTTP
+  // request line so a simulated TCP failure only affects the requested client.
   const sockets = new Map();
   const server = createServer((socket) => {
     sockets.set(socket, null);
@@ -18,20 +18,20 @@ export async function startSocketProxy(workerOrigin) {
       );
       if (end === -1) return;
       socket.off("data", identify);
-      sockets.set(socket, new URL(requestLine.split(" ")[1], workerOrigin));
+      sockets.set(socket, new URL(requestLine.split(" ")[1], serverOrigin));
     }
     socket.on("data", identify);
-    const worker = connect(Number(new URL(workerOrigin).port), "127.0.0.1");
+    const upstream = connect(Number(new URL(serverOrigin).port), "127.0.0.1");
     socket
       .on("close", () => {
         sockets.delete(socket);
-        worker.destroy();
+        upstream.destroy();
       })
       .on("error", () => socket.destroy());
-    worker
+    upstream
       .on("close", () => socket.destroy())
-      .on("error", () => worker.destroy());
-    socket.pipe(worker).pipe(socket);
+      .on("error", () => upstream.destroy());
+    socket.pipe(upstream).pipe(socket);
   });
   await new Promise((resolve, reject) =>
     server.on("error", reject).listen(0, "127.0.0.1", resolve),

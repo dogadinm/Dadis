@@ -17,12 +17,6 @@ it("does not display raw exceptions or misidentify an unknown failure as a micro
   expect(message).not.toContain("микрофон");
 });
 
-it("distinguishes an ICE timeout from an invitation or microphone error", () => {
-  const message = errorMessage(new VoiceError("iceTimeout"), true);
-  expect(message).toContain("сетевого маршрута");
-  expect(message).not.toContain("приглашения");
-});
-
 it("formats validation limits only at the UI boundary", () => {
   expect(errorMessage(new VoiceError("nameTooLong"))).toContain("32");
   expect(errorMessage(new VoiceError("roomTooLong"))).toContain("64");

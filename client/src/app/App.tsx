@@ -34,7 +34,6 @@ interface AppProps {
   defaultServer: string;
   settingsStore: SettingsStore;
   createSession: (server: string) => VoiceSession;
-  requiresInvitation?: (server: string) => boolean;
   // Only Dadis.exe can update itself.
   update?: AppUpdate;
 }
@@ -46,7 +45,6 @@ export default function App({
   createLobby,
   settingsStore,
   createSession,
-  requiresInvitation,
   diagnostics,
   devices,
   shortcut,
@@ -57,13 +55,9 @@ export default function App({
   );
   const { server, room, accent, audio } = settings;
   const { account, state: accountState } = useAccount(createAccount, server);
-  // The server decides on the name of an account. Otherwise it is only a local setting.
+  // The server decides on the name of an account. Without accounts it is only a local setting.
   const name = accountState ? accountState.name : settings.name;
   const { lobby, state: lobbyState } = useLobby(createLobby, server);
-  useEffect(() => {
-    if (account) return;
-    if (pinnedServer || lobbyState?.phase === "online") settingsStore.saveName(name);
-  }, [account, lobbyState?.phase, name, settingsStore, pinnedServer]);
 
   const lobbyLost = lobbyState?.phase === "offline" && !!lobbyState.error;
   useEffect(() => {
@@ -72,7 +66,6 @@ export default function App({
   }, [account, lobbyLost]);
 
   const updateState = useUpdate(update);
-  const needsInvitation = requiresInvitation?.(server) ?? false;
   const { mode, talkKey } = audio;
   const pushToTalk = mode === "ptt";
   const [session, setSession] = useState(() => createSession(server));
@@ -118,7 +111,6 @@ export default function App({
     setSettings((current) => ({
       ...current,
       audio: change.audio,
-      name: change.nickname ?? current.name,
       accent: change.accent,
       server: inCall ? server : change.server,
     }));
@@ -130,10 +122,10 @@ export default function App({
     setSettings({ ...settings, ...fields });
   }
 
-  async function join(target: string, user: string, micEnabled: boolean, invitation?: string) {
+  async function join(target: string, user: string, micEnabled: boolean, accessCode?: string) {
     const { inputId, outputId } = audio;
     const joined = await session.join(target, user, {
-      ...(invitation && { invitation }),
+      ...(accessCode && { accessCode }),
       micEnabled: !pushToTalk && micEnabled,
       voiceThresholdDb: voiceThreshold(audio),
       devices: inputId || outputId ? { inputId, outputId } : undefined,
@@ -146,7 +138,7 @@ export default function App({
     }
   }
 
-  async function switchRoom(target: string, invitation?: string) {
+  async function switchRoom(target: string) {
     if (!call || phase !== "connected" || busy || switching.current) return;
     switching.current = true;
     setStartMic(micOn);
@@ -155,15 +147,13 @@ export default function App({
     switching.current = false;
     if (session.getSnapshot().error) return;
     setSettings((current) => ({ ...current, room: target }));
-    await join(target, call.name, micOn, invitation);
+    await join(target, call.name, micOn);
   }
 
   const signedIn = accountState?.phase === "signed-in" && !accountState.fresh;
-  const hasName = account ? signedIn : pinnedServer || lobbyState?.phase === "online";
   const groupName = lobbyState?.groups.find((group) => group.id === call?.room)?.name;
   const panel = call && (
     <CallPanel
-      requiresInvitation={needsInvitation}
       talk={pushToTalk ? { keyCode: talkKey, shortcut, onHold } : undefined}
       call={lobby ? { ...call, room: groupName ?? "Группа" } : call}
       busy={busy}
@@ -194,7 +184,7 @@ export default function App({
           server={server}
           defaultServer={defaultServer}
           pinnedServer={pinnedServer}
-          nickname={hasName ? name : undefined}
+          nickname={signedIn ? name : undefined}
           account={signedIn ? account : undefined}
           inCall={!!call}
           accent={accent}
@@ -226,14 +216,12 @@ export default function App({
           />
         ) : lobby && lobbyState ? (
           <LobbyView
-            autoConnect={pinnedServer || !!account}
             key={server}
             lobby={lobby}
             state={lobbyState}
             session={session}
             voice={voice}
             name={name}
-            onNameChange={(name) => edit({ name })}
             startMic={startMic}
             onStartMic={setStartMic}
             talkKey={pushToTalk ? talkKey : undefined}
@@ -245,7 +233,6 @@ export default function App({
           (panel ?? (
             <JoinForm
               key={server}
-              requiresInvitation={needsInvitation}
               name={name}
               room={room}
               joining={phase === "connecting"}
@@ -259,15 +246,14 @@ export default function App({
               }}
               onNameChange={(value) => edit({ name: value })}
               onRoomChange={(value) => edit({ room: value })}
-              onInvitationChange={() => session.clearError()}
-              onJoin={(invitation) => join(room, name, startMic, invitation)}
+              onJoin={() => join(room, name, startMic)}
               onCancel={() => session.leave()}
             />
           ))
         )}
         {error && (
           <p role="alert" id="status" className="error">
-            {errorMessage(error, needsInvitation && !lobby)}
+            {errorMessage(error)}
           </p>
         )}
       </main>

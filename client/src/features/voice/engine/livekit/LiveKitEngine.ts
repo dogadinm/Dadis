@@ -6,8 +6,10 @@ import {
   type VoiceEvents,
   type VoiceJoinOptions,
 } from "../../../../voice";
+import type { ConnectionMonitor } from "../../../diagnostics/Diagnostics";
 import type { VolumeStore } from "../../VolumeStore";
 import { LiveKitMicrophone } from "./LiveKitMicrophone";
+import { LiveKitPeers } from "./LiveKitPeers";
 import { LiveKitPlayback } from "./LiveKitPlayback";
 
 type DeviceKind = "audioinput" | "audiooutput";
@@ -27,15 +29,17 @@ async function switchDevice(room: Room, kind: DeviceKind, id: string) {
 export class LiveKitEngine implements VoiceEngine {
   private readonly events: VoiceEvents;
   private readonly audio: LiveKitPlayback;
+  private readonly peers: LiveKitPeers;
   private room: Room | null = null;
   private devices: AudioRoute = { inputId: "", outputId: "" };
   private mic?: LiveKitMicrophone;
   private closed = false;
   private ready = false;
 
-  constructor(events: VoiceEvents, volumes: VolumeStore) {
+  constructor(events: VoiceEvents, volumes: VolumeStore, monitor?: ConnectionMonitor) {
     this.events = events;
     this.audio = new LiveKitPlayback(volumes);
+    this.peers = new LiveKitPeers(monitor);
   }
 
   async join(
@@ -182,7 +186,10 @@ export class LiveKitEngine implements VoiceEngine {
       .on(RoomEvent.LocalTrackUnpublished, update)
       .on(RoomEvent.ActiveSpeakersChanged, update)
       .on(RoomEvent.AudioPlaybackStatusChanged, update)
-      .on(RoomEvent.ConnectionStateChanged, update)
+      .on(RoomEvent.ConnectionStateChanged, () => {
+        if (!this.closed) this.peers.report(room);
+        update();
+      })
       .on(RoomEvent.Disconnected, () => {
         if (this.closed) return;
         this.close();

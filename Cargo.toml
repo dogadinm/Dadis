@@ -1,4 +1,4 @@
 [workspace]
 resolver = "3"
-members = ["server/livekit", "server/core", "server/cloudflare", "shared/protocol", "client/src-tauri"]
+members = ["server/livekit", "server/core", "shared/protocol", "client/src-tauri"]
 default-members = ["server/livekit"]

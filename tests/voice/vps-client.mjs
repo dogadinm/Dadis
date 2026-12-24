@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { testDadisClient } from "./cloudflare-client.mjs";
+import { testDadisClient } from "./lobby-client.mjs";
 import { launchBrowser } from "./support/browser.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -83,7 +83,6 @@ try {
     browser,
     new URL(`http://127.0.0.1:${port}`),
     lobbyCode,
-    { kind: "vps" },
   );
 } finally {
   await browser?.close();

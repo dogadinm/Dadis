@@ -3,6 +3,7 @@ import type { Room as LiveKitRoom } from "livekit-client";
 import { expect, it, vi } from "vitest";
 import { LiveKitEngine } from "./LiveKitEngine";
 import type { VoiceEvents } from "../../../../voice";
+import type { ConnectionMonitor } from "../../../diagnostics/Diagnostics";
 
 class AudioTrack {
   element = document.createElement("audio");
@@ -36,6 +37,7 @@ function setup() {
     canPlaybackAudio: true,
     localParticipant: { identity: "me", isMicrophoneEnabled: false, setMicrophoneEnabled: mic },
     remoteParticipants: new Map(),
+    engine: { pcManager: undefined as unknown },
     on(event: string, handler: (...args: unknown[]) => void) {
       handlers.set(event, handler);
       return this;
@@ -50,17 +52,42 @@ function setup() {
   const onChange = vi.fn<VoiceEvents["onChange"]>();
   const onDisconnected = vi.fn();
   const volumes = new Map<string, number>();
+  const monitor = { peer: vi.fn<ConnectionMonitor["peer"]>() };
   const engine = new LiveKitEngine(
     { onChange, onDisconnected },
     {
       loadVolume: (person) => volumes.get(person) ?? 1,
       saveVolume: (person, volume) => volumes.set(person, volume),
     },
+    monitor,
   );
   const join = () => engine.join("wss://media.test", "token");
   const snapshot = () => onChange.mock.lastCall?.[0];
-  return { room, mic, track, engine, join, onChange, onDisconnected, snapshot };
+  return { room, mic, track, engine, join, onChange, onDisconnected, snapshot, monitor };
 }
+
+it("reports every connection once, also after the SDK has replaced them", async () => {
+  const { room, join, monitor } = setup();
+  const stats = new Map([["T1", {}]]);
+  const peer = (state: string) => ({
+    getConnectionState: () => state,
+    getStats: vi.fn(async () => stats),
+  });
+  await join();
+  room.engine.pcManager = { publisher: peer("closed"), subscriber: peer("connected") };
+  room.emit("ConnectionStateChanged");
+  room.emit("ConnectionStateChanged");
+  expect(monitor.peer).toHaveBeenCalledTimes(2);
+  const [[first], [second]] = monitor.peer.mock.calls;
+  expect(first.connectionState).toBe("closed");
+  expect(second.connectionState).toBe("connected");
+  expect(await second.getStats()).toBe(stats);
+
+  // Some rooms use one connection for both directions.
+  room.engine.pcManager = { publisher: peer("new") };
+  room.emit("ConnectionStateChanged");
+  expect(monitor.peer).toHaveBeenCalledTimes(3);
+});
 
 it("cancels before the lazy SDK import completes", async () => {
   const { engine, join, room, mic, onChange } = setup();

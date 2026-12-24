@@ -1,39 +1,12 @@
-// Build Dadis for friends: node scripts/package-friends.mjs cloudflare|vps
-// Cloudflare gets a single Dadis.exe. An own server gets an installer that can update itself.
+// Build the installer of Dadis for friends without publishing it. release.mjs does both.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import * as cloudflare from "../server/cloudflare/tools/config.mjs";
-import * as vps from "../server/vps/config.mjs";
+import { readConfig } from "../server/vps/config.mjs";
 import { updateKey } from "../server/vps/update-key.mjs";
 
 const root = new URL("../", import.meta.url);
-
-// The server that the build connects to, and the values that must never get into it.
-const servers = {
-  cloudflare() {
-    const address = readFileSync(new URL("client/worker.txt", root), "utf8");
-    const config = cloudflare.readConfig({ requireLobby: true });
-    return {
-      origin: new URL(address.trim()).origin,
-      code: config.DADIS_LOBBY_KEY,
-      secrets: [config.DADIS_INVITE_KEY, config.REALTIME_SFU_APP_SECRET],
-      // Keep the shareable binary separate from local and test builds in target/release.
-      folder: "target/friends/",
-    };
-  },
-  vps() {
-    const config = vps.readConfig();
-    const key = updateKey();
-    return {
-      origin: "https://" + config.DADIS_HOST,
-      code: config.DADIS_LOBBY_KEY,
-      secrets: [config.LIVEKIT_API_SECRET, key.secret],
-      folder: "target/friends-vps/",
-      key,
-    };
-  },
-};
+const folder = "target/friends-vps/";
 
 // Settings of Tauri for an app that updates itself, on top of tauri.conf.json.
 export function installerSettings(origin, publicKey) {
@@ -59,36 +32,37 @@ export function builtInstaller(version, product = "Dadis") {
   return { installer: file, signature: readFileSync(file + ".sig", "utf8") };
 }
 
-export function packageForFriends(kind) {
-  if (!Object.hasOwn(servers, kind))
-    throw new Error("Укажите cloudflare или vps.");
-  const { origin, code, secrets, folder, key } = servers[kind]();
+export function packageForFriends() {
+  const config = readConfig();
+  const key = updateKey();
+  const origin = "https://" + config.DADIS_HOST;
+  const code = config.DADIS_LOBBY_KEY;
+  // These must never get into the build.
+  const secrets = [config.LIVEKIT_API_SECRET, key.secret];
 
   // client/src-tauri/build.rs reads the same settings and embeds the address and the code.
-  const settings = key && JSON.stringify(installerSettings(origin, key.public));
+  const settings = JSON.stringify(installerSettings(origin, key.public));
   execFileSync(
     process.execPath,
     [
       "node_modules/@tauri-apps/cli/tauri.js",
       "build",
-      ...(settings ? ["--ci", "--config", settings] : ["--no-bundle"]),
+      "--ci",
+      "--config",
+      settings,
     ],
     {
       cwd: new URL("client/", root),
       env: {
         ...process.env,
-        DADIS_SERVER_KIND: kind,
-        ...(key && {
-          TAURI_SIGNING_PRIVATE_KEY: key.secret,
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "",
-        }),
+        TAURI_SIGNING_PRIVATE_KEY: key.secret,
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "",
       },
       stdio: "inherit",
     },
   );
 
-  const source = new URL("target/release/Dadis.exe", root);
-  const exe = readFileSync(source);
+  const exe = readFileSync(new URL("target/release/Dadis.exe", root));
   const assets = new URL("client/dist/assets/", root);
   const scripts = readdirSync(assets)
     .filter((name) => name.endsWith(".js"))
@@ -109,11 +83,6 @@ export function packageForFriends(kind) {
   }
 
   mkdirSync(new URL(folder, root), { recursive: true });
-  if (!key) {
-    copyFileSync(source, new URL(folder + "Dadis.exe", root));
-    console.log(`Готово. Для друзей используйте ${folder}Dadis.exe`);
-    return;
-  }
   const { version } = JSON.parse(
     readFileSync(new URL("client/package.json", root), "utf8"),
   );
@@ -125,5 +94,4 @@ export function packageForFriends(kind) {
   return built;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url))
-  packageForFriends(process.argv[2]);
+if (process.argv[1] === fileURLToPath(import.meta.url)) packageForFriends();

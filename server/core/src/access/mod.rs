@@ -1,7 +1,6 @@
-//! Access codes. A client sends its code as the second WebSocket subprotocol,
-//! so it never appears in a URL: `Sec-WebSocket-Protocol: dadis.v1, <code>`.
+//! Access codes. A client sends its code in a header, so it never appears in a URL:
+//! `Sec-WebSocket-Protocol: dadis.lobby.v1, <code>` or `Authorization: Bearer <code>`.
 pub mod account_key;
-pub mod invitation;
 pub mod lobby_key;
 
 /// The part of a code after its prefix, when the client asks for `protocol`.

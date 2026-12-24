@@ -528,9 +528,9 @@ it("rejects overlapping mic actions and never finishes a deafen on a closed engi
   expect(session.getSnapshot()).toMatchObject({ phase: "disconnected", busy: false, error: null });
 });
 
-it("passes invitations only to the access provider", async () => {
+it("passes the access code only to the access provider", async () => {
   const { session, request, connect } = setup();
-  expect(await session.join("lobby", "Alex", { micEnabled: false, invitation: "private" })).toBe(true);
+  expect(await session.join("lobby", "Alex", { micEnabled: false, accessCode: "private" })).toBe(true);
   expect(request).toHaveBeenCalledWith("lobby", "Alex", expect.any(AbortSignal), "private");
   expect(connect).toHaveBeenCalledWith("wss://media.test", "test", { micEnabled: false });
   expect(JSON.stringify(session.getSnapshot())).not.toContain("private");

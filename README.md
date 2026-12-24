@@ -1,6 +1,6 @@
 # Dadis
 
-Dadis.exe — основной клиент для Windows. Браузерную сборку используем для локальной разработки и тестов. Обе версии используют общий код React и TypeScript. На Windows приложение работает в Tauri 2 и WebView2. Для звонков через интернет используем Cloudflare Realtime SFU. Локальная разработка работает с LiveKit.
+Dadis.exe — основной клиент для Windows. Браузерную сборку используем для локальной разработки и тестов. Обе версии используют общий код React и TypeScript. На Windows приложение работает в Tauri 2 и WebView2. Голос передаёт LiveKit: для звонков через интернет на своём сервере, для разработки на этом же компьютере.
 
 Управление звонком вынесено в [голосовой модуль](client/src/voice/index.ts). В [руководстве по интеграции](docs/voice.md) показано, как подключить его к другому приложению и заменить движок или способ получения доступа к комнате.
 
@@ -26,9 +26,7 @@ Dadis.exe — основной клиент для Windows. Браузерную
 
 [Макет v0.3](docs/design-v0.3.md) с демонстрационными участниками до входа и локальным чатом остаётся отдельно. Команда `npm.cmd --prefix client run design:build` создаёт автономный файл `target/design/Dadis-v0.3.html`.
 
-**Сервер v0.5 для Cloudflare.** [Публикация и проверка](docs/cloudflare.md) · [Протокол dadis.v1](shared/protocol/README.md). Облачный сервер на Rust собирается в WebAssembly. Для автоматического входа нужны актуальный Worker с миграцией v2 и общий ключ лобби в сборке. Готовый клиент можно проверить с локальным Worker командой `npm.cmd --prefix server/cloudflare run client:local` после [установки зависимостей](docs/cloudflare.md).
-
-**Свой сервер вместо Cloudflare.** [Установка на VPS](docs/vps.md) с LiveKit, например если Cloudflare недоступен кому-то из друзей. У друзей там есть [аккаунты](docs/vps.md#аккаунты) без паролей, а Dadis [обновляется сам](docs/vps.md#4-выпустить-dadis-для-друзей).
+**Сервер для друзей.** [Установка на VPS](docs/vps.md) одной командой. У друзей есть [аккаунты](docs/vps.md#аккаунты) без паролей, а Dadis [обновляется сам](docs/vps.md#4-выпустить-dadis-для-друзей).
 
 ## Локальный запуск в Windows с LiveKit
 
@@ -67,14 +65,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev.ps1 -Desktop
 
 ## Сборка для друзей
 
-Сначала [настройте и опубликуйте Worker](docs/cloudflare.md). Если локального файла `client/worker.txt` ещё нет, скопируйте [client/worker.txt.example](client/worker.txt.example) в `client/worker.txt` и замените пример на HTTPS-адрес своего Worker. Git игнорирует локальный файл. Соберите клиент из корня проекта в чистом окне PowerShell.
+Один раз [настройте и установите сервер](docs/vps.md). Затем каждую новую версию выпускает одна команда.
 
 ```powershell
-npm.cmd ci --prefix client
-npm.cmd --prefix client run desktop:friends
+npm.cmd --prefix server/vps run release
 ```
 
-Передавайте друзьям **`target/friends/Dadis.exe`**. Внутри адрес Worker и общий код лобби. Код можно извлечь из файла, поэтому доверяйте его только участникам своей компании. Смена кода требует повторной публикации Worker и сборки приложения. Файл `server/.env.cloudflare` должен оставаться у владельца. Для своего сервера вместо этого есть [установщик с обновлениями](docs/vps.md#4-выпустить-dadis-для-друзей).
+Новым друзьям отправьте **`target/friends-vps/Dadis-setup.exe`**, у остальных Dadis обновится сам. Внутри установщика адрес сервера и общий код лобби. Код можно извлечь из файла, поэтому доверяйте его только своей компании. Файл `server/.env.vps` должен оставаться у владельца. Собрать установщик без публикации можно командой `npm.cmd --prefix client run desktop:friends`.
 
 Для разработки с быстрой перезагрузкой оставьте сервисы запущенными и в другом терминале выполните `npm.cmd --prefix client run desktop:dev` для Tauri или `npm.cmd --prefix client run dev` для браузера. Каждый режим использует порт 1420. Запускайте их по очереди.
 
@@ -90,13 +87,6 @@ npm.cmd --prefix client run build
 cargo fmt --all -- --check
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
-```
-
-Код Worker компилируется только для WebAssembly, поэтому эти команды его не проверяют. После [подготовки](docs/cloudflare.md#1-подготовить-проект) и правок в `server/cloudflare` выполните ещё две.
-
-```powershell
-cargo clippy -p dadis-cloudflare --target wasm32-unknown-unknown --locked -- -D warnings
-npm.cmd --prefix server/cloudflare test
 ```
 
 Отдельно запустить тесты голосового ядра в Node.js можно командой `npm.cmd --prefix client run test:voice`. Для форматирования TypeScript и TSX используйте `npm.cmd --prefix client run format`.
@@ -117,11 +107,10 @@ npm.cmd ci --prefix tests/voice
 | --- | --- |
 | [client/src](client/src/) | Интерфейс и голосовой клиент на TypeScript, общие для Dadis.exe и браузера |
 | [client/src-tauri](client/src-tauri/) | Rust-оболочка Windows: окно, системный трей и горячая клавиша |
-| [server/core](server/core/) | Правила комнат, лобби и доступа на Rust без привязки к хостингу |
-| [server/cloudflare](server/cloudflare/) | Облачный сервер на Rust, WebSocket и Realtime SFU |
-| [server/livekit](server/livekit/) | Сервер для LiveKit: локальный для разработки или на своём VPS с лобби и аккаунтами |
+| [server/core](server/core/) | Правила лобби, аккаунтов и доступа на Rust без сети и базы данных |
+| [server/livekit](server/livekit/) | Сервер Dadis для LiveKit: локальный для разработки или на своём VPS с лобби и аккаунтами |
 | [server/vps](server/vps/) | Установка этого сервера на VPS и выпуск новых версий Dadis |
-| [shared/protocol](shared/protocol/) | Сообщения комнаты dadis.v1 и лобби dadis.lobby.v1 и их описание |
+| [shared/protocol](shared/protocol/) | Сообщения лобби и аккаунтов и их описание |
 | [shared/openapi.yaml](shared/openapi.yaml) | Контракт HTTP API локального сервера |
 | [tests/voice](tests/voice/) | Проверки звонка в браузере и приложении Windows |
 | [scripts](scripts/) | Локальный запуск, установка LiveKit, типы протокола и сборка для друзей |

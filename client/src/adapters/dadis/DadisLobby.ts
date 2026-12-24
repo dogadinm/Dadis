@@ -2,7 +2,6 @@ import type { Lobby, LobbyError, LobbySnapshot } from "../../features/lobby/Lobb
 import { LOBBY_PROTOCOL, type LobbyCommand } from "../../shared/protocol.generated";
 import { ReconnectPolicy } from "../../shared/ReconnectPolicy";
 import { normalizeServerUrl, socketUrl } from "../../shared/serverUrl";
-import { lobbyToken } from "./accessCodes";
 import { isValidName, parseEvent } from "./lobbyProtocol";
 
 const initialTimeout = 15_000;
@@ -20,8 +19,8 @@ export class DadisLobby implements Lobby {
 
   constructor(
     server: string,
-    // Credentials that this computer already has. They replace the code that a user would enter.
-    private readonly knownToken?: () => string | undefined,
+    // The key of this computer from the account, while it is signed in.
+    private readonly deviceToken: () => string | undefined,
   ) {
     this.origin = normalizeServerUrl(server);
   }
@@ -35,16 +34,12 @@ export class DadisLobby implements Lobby {
     };
   };
 
-  clearError = () => {
-    if (this.state.error) this.update({ ...this.state, error: null });
-  };
-
-  connect = (name: string, code: string) => {
+  connect = (name: string) => {
     if (this.state.phase !== "offline") return;
     const user = name.trim();
     if (!isValidName(user)) return this.stop("invalid_name");
-    const token = this.knownToken ? this.knownToken() : lobbyToken(code.trim());
-    if (!token) return this.stop("invalid_code");
+    const token = this.deviceToken();
+    if (!token) return this.stop("signed_out");
 
     this.#access = { url: socketUrl(this.origin, "/v1/lobby", { name: user }), token };
     this.update({ ...offline, phase: "connecting" });
@@ -112,6 +107,10 @@ export class DadisLobby implements Lobby {
       this.timer = setTimeout(() => this.lost("timeout"), heartbeat);
       this.send("ping");
     }, heartbeat);
+  }
+
+  private clearError() {
+    if (this.state.error) this.update({ ...this.state, error: null });
   }
 
   private command(command: LobbyCommand) {

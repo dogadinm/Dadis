@@ -1,5 +1,5 @@
-// Exercise the production React client against a local server, with no external requests:
-// the Rust Worker, or the native server with LiveKit when started by vps-client.mjs.
+// Exercise the production React client with accounts, the lobby and groups, with no external
+// requests. vps-client.mjs starts the server and LiveKit for it.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { buildFriendsApp, withDesktop } from "./support/desktop.mjs";
@@ -35,19 +35,13 @@ function syntheticAudio() {
   };
 }
 
-export async function testDadisClient(
-  browser,
-  { origin },
-  lobbyCode,
-  { kind = "cloudflare" } = {},
-) {
+export async function testDadisClient(browser, { origin }, lobbyCode) {
   const proxy = await startSocketProxy(origin);
   let web;
   const room = "Друзья";
   const friendsBuild = process.argv.includes("--friends");
   const errors = [];
-  // Only the own server has accounts. Every page remembers the key that it has shown.
-  const accounts = kind === "vps";
+  // The account key that each page has shown.
   const keys = new Map();
 
   async function client(name, desktop) {
@@ -58,64 +52,27 @@ export async function testDadisClient(
       }));
     page.setDefaultTimeout(15000);
     page.on("pageerror", (error) => errors.push(error.message));
-    if (accounts) {
-      if (desktop && !friendsBuild) await page.evaluate(syntheticAudio);
-      if (!desktop) {
-        await page.addInitScript(syntheticAudio);
-        await page.goto(web.url);
-      }
-      const automatic = desktop && friendsBuild;
-      await createAccount(page, automatic ? "New" : name, automatic);
-      if (automatic) {
-        await page.click(".server-toggle");
-        await page.fill("#nickname", name);
-        await page.click("dialog[open] button[type=submit]");
-        await page.waitForSelector("dialog[open]", { state: "detached" });
-        // Windows remembers the account, and the server its new name.
-        await page.reload();
-        await page.waitForSelector("#new-group:enabled");
-      }
-      await page.waitForFunction(
-        (value) =>
-          document.querySelector(".lobby-identity strong")?.textContent ===
-          value,
-        name,
-      );
-      await assertSilent(page);
-      return page;
-    }
-    if (desktop && friendsBuild) {
-      await page.waitForSelector("#new-group:enabled");
-      assert.equal(await page.locator("#lobby-login, #server-url").count(), 0);
-      assert.match(
-        await page.textContent(".lobby-identity strong"),
-        /^Гость \d{4}$/,
-      );
-      await page.click(".server-toggle");
-      await page.fill("#nickname", name);
-      await page.click("dialog[open] button[type=submit]");
-      await page.waitForFunction(
-        (value) =>
-          document.querySelector(".lobby-identity strong")?.textContent ===
-          value,
-        name,
-      );
-      await page.reload();
-      await page.waitForSelector("#new-group:enabled");
-      assert.equal(await page.textContent(".lobby-identity strong"), name);
-      await assertSilent(page);
-      return page;
-    }
-    if (desktop) {
-      await page.evaluate(syntheticAudio);
-    } else {
+    if (desktop && !friendsBuild) await page.evaluate(syntheticAudio);
+    if (!desktop) {
       await page.addInitScript(syntheticAudio);
       await page.goto(web.url);
     }
-    await page.fill("#name", name);
-    await page.fill("#lobby-code", lobbyCode);
-    await page.click("#lobby-login button[type=submit]");
-    await page.waitForSelector("#new-group");
+    const automatic = desktop && friendsBuild;
+    await createAccount(page, automatic ? "New" : name, automatic);
+    if (automatic) {
+      await page.click(".server-toggle");
+      await page.fill("#nickname", name);
+      await page.click("dialog[open] button[type=submit]");
+      await page.waitForSelector("dialog[open]", { state: "detached" });
+      // Windows remembers the account, and the server its new name.
+      await page.reload();
+      await page.waitForSelector("#new-group:enabled");
+    }
+    await page.waitForFunction(
+      (value) =>
+        document.querySelector(".lobby-identity strong")?.textContent === value,
+      name,
+    );
     await assertSilent(page);
     return page;
   }
@@ -244,7 +201,7 @@ export async function testDadisClient(
     );
   }
 
-  // Read real WebRTC statistics after one simulated connection loss.
+  // Read real WebRTC statistics of the connections inside the LiveKit SDK.
   async function checkDiagnostics(page) {
     await page.click(".server-toggle");
     await page.click("#diagnostics-tab");
@@ -260,11 +217,11 @@ export async function testDadisClient(
         /^\d+ мс$/.test(values["Задержка до сервера"]) &&
         /^\d+\.\d%$/.test(values["Потери пакетов"]) &&
         values["Маршрут"] !== "—" &&
-        values["Переподключения"] === "1"
+        values["Переподключения"] === "0"
       );
     });
     const text = await page.textContent(".diagnostics-panel");
-    assert.match(text, /failed: socket closed 1006/);
+    assert.match(text, /Звонок: connected/);
     assert.equal(text.includes(lobbyCode) || text.includes(room), false);
     if (process.env.DADIS_TEST_SCREENSHOTS) {
       await page.screenshot({
@@ -303,10 +260,8 @@ export async function testDadisClient(
     await b.click("#mic-btn");
     await sound(a);
     const c = await client("Charlie");
-    if (accounts) {
-      await checkKeys(c, "Charlie");
-      await c.evaluate(() => (window.signals = window.signals.slice(-1)));
-    }
+    await checkKeys(c, "Charlie");
+    await c.evaluate(() => (window.signals = window.signals.slice(-1)));
     await join(c);
     await Promise.all(
       [a, b, c].map((page) =>
@@ -344,20 +299,9 @@ export async function testDadisClient(
     await b.click("#deaf-btn");
     await volume(b, 1);
     // livekit-client.mjs covers a lost connection to LiveKit.
-    if (kind === "cloudflare") {
-      await interrupt(b, "Bob", "/v1/voice");
-      await b.locator("#call-panel").getByText("На связи").waitFor();
-      await Promise.all([
-        sound(b),
-        waitForRemoteMic(a, false),
-        sound(a, false),
-      ]);
-      assert.equal(await b.evaluate(() => window.captures), 1);
-    }
     await b.click("#mic-btn");
     await sound(a);
-    // Traffic is measured only for the engine that talks to Cloudflare.
-    if (kind === "cloudflare") await checkDiagnostics(b);
+    await checkDiagnostics(b);
     await b.click(".server-toggle");
     await b.click("#audio-tab");
     await b.click("#mode-ptt");
@@ -375,14 +319,7 @@ export async function testDadisClient(
     for (const page of [a, b, c]) {
       await group(page).waitFor({ state: "detached" });
       await silentAgain(page);
-      const automatic = !accounts && friendsBuild && page === desktop;
-      if (accounts) {
-        await signOut(page);
-      } else if (!automatic) {
-        await page.click("#exit-lobby");
-        await page.waitForSelector("#lobby-login");
-        assert.equal(await page.inputValue("#lobby-code"), "");
-      }
+      await signOut(page);
       assert.equal(
         await page.evaluate(
           (codes) =>
@@ -396,10 +333,9 @@ export async function testDadisClient(
         ),
         false,
       );
-      if (!automatic)
-        await page.waitForFunction(() =>
-          window.signals.every((ws) => ws.readyState >= WebSocket.CLOSING),
-        );
+      await page.waitForFunction(() =>
+        window.signals.every((ws) => ws.readyState >= WebSocket.CLOSING),
+      );
     }
     assert.deepEqual(errors, []);
     console.log(
@@ -407,11 +343,11 @@ export async function testDadisClient(
     );
   }
   try {
-    web = await serveClient(proxy.origin, kind, (file) =>
+    web = await serveClient(proxy.origin, (file) =>
       errors.push("Unexpected request " + file),
     );
     if (friendsBuild) {
-      buildFriendsApp(proxy.origin, lobbyCode, kind);
+      buildFriendsApp(proxy.origin, lobbyCode);
       await withDesktop(proxy.origin, run, async (page) => {
         page.setDefaultTimeout(15000);
         await page.addInitScript(syntheticAudio);
@@ -424,7 +360,7 @@ export async function testDadisClient(
     }
   } finally {
     // After a failure the entry of the tested app would stay in the Credential Manager.
-    if (accounts && process.platform === "win32")
+    if (process.platform === "win32")
       spawnSync("cmdkey", [`/delete:Dadis:${proxy.origin}`]);
     proxy.close();
     web?.close();

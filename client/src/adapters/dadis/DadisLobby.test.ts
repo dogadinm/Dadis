@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DadisLobby } from "./DadisLobby";
 
-const code = "test-lobby-code_1234";
+const key = "u1.test-device-key_1234";
 const group = { id: "dd6c439a-fad2-4726-bc75-f7af3c8dd4b1", name: "Друзья" };
 const origin = "https://lobby.example.test";
 const sockets: Socket[] = [];
@@ -32,7 +32,7 @@ class Socket {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("WebSocket", Socket);
-  lobby = new DadisLobby(origin);
+  lobby = new DadisLobby(origin, () => key);
 });
 
 afterEach(() => {
@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 function join() {
-  lobby.connect("Alex", code);
+  lobby.connect("Alex");
   const socket = sockets.at(-1)!;
   socket.emit({ type: "groups", groups: [group] });
   return socket;
@@ -55,19 +55,19 @@ it("admits only after a group list and keeps credentials out of the URL and all 
   const changed = vi.fn();
   const unsubscribe = subscribe(changed);
   expect(getSnapshot()).toBe(initial);
-  lobby.connect(" A + Б ", " " + code + " ");
-  lobby.connect("second", code);
+  lobby.connect(" A + Б ");
+  lobby.connect("second");
   expect(sockets).toHaveLength(1);
   const [socket] = sockets;
   const url = new URL(socket.url);
   expect(url.origin + url.pathname).toBe("wss://lobby.example.test/v1/lobby");
   expect([...url.searchParams]).toEqual([["name", "A + Б"]]);
-  expect(socket.protocols).toEqual(["dadis.lobby.v1", "l1." + code]);
+  expect(socket.protocols).toEqual(["dadis.lobby.v1", key]);
   expect(getSnapshot()).toEqual({ phase: "connecting", groups: [], error: null });
   expect(voiceToken(group.id)).toBeUndefined();
-  socket.emit({ type: "groups", groups: [{ ...group, unknown: code }] });
+  socket.emit({ type: "groups", groups: [{ ...group, unknown: key }] });
   expect(getSnapshot()).toEqual({ phase: "online", groups: [group], error: null });
-  expect(voiceToken(group.id)).toBe("l1." + code);
+  expect(voiceToken(group.id)).toBe(key);
   expect(voiceToken("unknown")).toBeUndefined();
   expect(socket.send).not.toHaveBeenCalled();
   expect(changed).toHaveBeenCalledTimes(2);
@@ -77,38 +77,21 @@ it("admits only after a group list and keeps credentials out of the URL and all 
   expect(changed).toHaveBeenCalledTimes(2);
 });
 
-it("uses the credential it already has without prompting or accepting a replacement", () => {
-  lobby = new DadisLobby(origin, () => "u1.device-key");
-  lobby.connect("Гость 1234", "");
-  expect(sockets[0].protocols).toEqual(["dadis.lobby.v1", "u1.device-key"]);
-  lobby.disconnect();
-  lobby.connect("Гость 1234", "different-code_12345");
-  expect(sockets[1].protocols).toEqual(sockets[0].protocols);
-  lobby.disconnect();
-  lobby = new DadisLobby(origin, () => undefined);
-  lobby.connect("Гость 1234", code);
-  expect(lobby.getSnapshot().error).toBe("invalid_code");
-  expect(sockets).toHaveLength(2);
-});
-
 it("limits unencrypted WebSockets to loopback", () => {
-  expect(() => new DadisLobby("http://example.test")).toThrow();
-  lobby = new DadisLobby("http://127.0.0.1:8787");
+  expect(() => new DadisLobby("http://example.test", () => key)).toThrow();
+  lobby = new DadisLobby("http://127.0.0.1:3000", () => key);
   join();
-  expect(sockets[0].url).toBe("ws://127.0.0.1:8787/v1/lobby?name=Alex");
+  expect(sockets[0].url).toBe("ws://127.0.0.1:3000/v1/lobby?name=Alex");
 });
 
-it("rejects malformed credentials or names without connecting", () => {
-  for (const invalid of ["", "x".repeat(15), "x".repeat(65), code + ",other", "l1." + code]) {
-    lobby.connect("Alex", invalid);
-    expect(lobby.getSnapshot().error).toBe("invalid_code");
-  }
+it("does not connect without a signed-in account or a valid name", () => {
   for (const name of [" ", "a\nb", "🎧".repeat(33)]) {
-    lobby.connect(name, code);
+    lobby.connect(name);
     expect(lobby.getSnapshot().error).toBe("invalid_name");
   }
-  lobby.clearError();
-  expect(lobby.getSnapshot().error).toBeNull();
+  lobby = new DadisLobby(origin, () => undefined);
+  lobby.connect("Alex");
+  expect(lobby.getSnapshot().error).toBe("signed_out");
   expect(sockets).toHaveLength(0);
 });
 
@@ -152,21 +135,21 @@ it("redacts constructor errors and does not retry rejected initial credentials",
     "WebSocket",
     class {
       constructor() {
-        throw new Error("Protocol " + code);
+        throw new Error("Protocol " + key);
       }
     },
   );
-  lobby.connect("Alex", code);
+  lobby.connect("Alex");
   expect(lobby.getSnapshot()).toEqual({ phase: "offline", groups: [], error: "connection" });
   vi.stubGlobal("WebSocket", Socket);
-  lobby.connect("Alex", code);
+  lobby.connect("Alex");
   sockets[0].onerror?.();
   expect(lobby.getSnapshot().phase).toBe("offline");
   expect(vi.getTimerCount()).toBe(0);
 });
 
 it("times out a silent initial connection even if a stray pong arrives", () => {
-  lobby.connect("Alex", code);
+  lobby.connect("Alex");
   sockets[0].onmessage?.({ data: "pong" });
   vi.advanceTimersByTime(15_000);
   expect(lobby.getSnapshot()).toEqual({ phase: "offline", groups: [], error: "timeout" });
@@ -218,7 +201,7 @@ it("checks idle sockets for ping/pong and cancels recovery on logout", () => {
 });
 
 it("cancels a pending connection and ignores events from a previous login", () => {
-  lobby.connect("Alex", code);
+  lobby.connect("Alex");
   const old = sockets[0];
   const late = old.onmessage;
   const closed = old.onclose;

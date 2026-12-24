@@ -17,17 +17,16 @@ client/
       update/           обновление при запуске и кнопка «Обновить»
     voice/              правила звонка без React, браузера и сети
     adapters/           связь с внешним миром
-      dadis/            лобби, аккаунты и вход в комнату на облачном сервере
+      dadis/            лобби и аккаунты
       livekit/          вход в комнату на сервере с LiveKit
       platform/         браузер и Windows: устройства, горячая клавиша, настройки
     shared/             проверки, элементы интерфейса и типы сообщений для всех частей
   src-tauri/            оболочка Windows: окно, трей, глобальная клавиша
 server/
-  core/                 правила комнат, лобби и доступа без привязки к хостингу
-  cloudflare/           облачный сервер, выполняет эти правила в Cloudflare
-  livekit/              сервер для LiveKit: локальный для разработки или на своём VPS
+  core/                 правила лобби, аккаунтов и доступа без сети и базы данных
+  livekit/              сервер Dadis для LiveKit: локальный для разработки или на своём VPS
   vps/                  установка этого сервера на VPS одной командой
-shared/protocol/        сообщения между клиентом и облачным сервером
+shared/protocol/        сообщения лобби и аккаунтов между клиентом и сервером
 client/design/           макет v0.3 с выдуманными данными, в приложение не входит
 tests/voice/            проверки звонка с синтетическим звуком
 scripts/                локальный запуск и сборки
@@ -35,29 +34,29 @@ scripts/                локальный запуск и сборки
 
 ### Кто от кого зависит
 
-- **Правила** лежат в `client/src/voice` и `server/core`. Они не знают о браузере, Cloudflare и LiveKit, а всё внешнее получают через интерфейсы.
+- **Правила** лежат в `client/src/voice` и `server/core`. Они не знают о браузере, базе данных и LiveKit, а всё внешнее получают через интерфейсы.
 - **Экраны** в `features` и `app` показывают данные и вызывают действия. Реализации из `adapters` и `engine` они не импортируют, за этим следит ESLint.
-- **Реализации** находятся в `client/src/adapters`, `client/src/features/voice/engine` и `server/cloudflare`.
-- **Точки сборки** соединяют правила с реализациями. У клиента это [main.tsx](../client/src/main.tsx), у облачного сервера — [lib.rs](../server/cloudflare/src/lib.rs).
+- **Реализации** находятся в `client/src/adapters`, `client/src/features/voice/engine` и `server/livekit`.
+- **Точки сборки** соединяют правила с реализациями. У клиента это [main.tsx](../client/src/main.tsx), у сервера — [main.rs](../server/livekit/src/main.rs).
 
 ### Как добавить новое
 
 **Команду или событие.** Например, переименование группы.
 
-1. Добавьте команду в [сообщения лобби](../shared/protocol/src/lobby.rs) и выполните `npm.cmd --prefix client run protocol`. Для звонка служит [voice.rs](../shared/protocol/src/voice.rs).
-2. Опишите правило в [server/core](../server/core/src/lobby.rs). Компилятор укажет место, где новая команда ещё не обработана. Сохранять и рассылать список [Worker](../server/cloudflare/src/lobby.rs) уже умеет.
+1. Добавьте команду в [сообщения лобби](../shared/protocol/src/lobby.rs) и выполните `npm.cmd --prefix client run protocol`.
+2. Опишите правило в [server/core](../server/core/src/lobby.rs). Компилятор укажет место, где новая команда ещё не обработана. Сохранять и рассылать список [сервер](../server/livekit/src/lobby.rs) уже умеет.
 3. Добавьте метод в интерфейс [Lobby](../client/src/features/lobby/Lobby.ts) и его реализацию [DadisLobby](../client/src/adapters/dadis/DadisLobby.ts), затем кнопку в `features/lobby`.
 4. Новое событие добавьте и в `parseEvent` файла [lobbyProtocol.ts](../client/src/adapters/dadis/lobbyProtocol.ts). Компилятор об этом не напомнит, а неизвестное событие клиент считает ошибкой.
 
-Для звонка порядок тот же, но файлы другие. Правило описывают `Action` и `Member::command` в [room.rs](../server/core/src/room.rs), выполняет его [negotiation.rs](../server/cloudflare/src/room/negotiation.rs). В клиенте это `parseEvent` в [voiceProtocol.ts](../client/src/features/voice/engine/dadis/voiceProtocol.ts) и `receive` в [DadisTransport](../client/src/features/voice/engine/dadis/DadisTransport.ts). Событие, которое не отвечает на команду, исключите из типа `Reply`, иначе клиент примет его за ответ. Пока сервер согласует звук участника, на его другие команды он отвечает `busy`.
+Звонок передаёт LiveKit по своему протоколу, поэтому эти шаги его не касаются.
 
-Сначала опубликуйте Worker, потом раздайте приложение. Новые поля в событиях старому Dadis.exe не мешают, а незнакомое событие он считает ошибкой и разрывает соединение.
+Сначала обновите сервер командой `deploy`, потом выпустите приложение командой `release`. Новые поля в событиях старому Dadis.exe не мешают, а незнакомое событие он считает ошибкой и разрывает соединение.
 
 **Часть приложения.** Например, текстовый чат. Если ей нужен сервер, начните с сообщений и правил, как описано выше. Затем создайте папку в `features` с компонентами, стилями и тестами. Рядом опишите интерфейс внешней службы, как `Lobby.ts`. Реализацию положите в `adapters`, подключите её и стили в `main.tsx`, а сам экран — в `App.tsx`.
 
 **Настройку.** Добавьте поле в [SettingsStore](../client/src/features/settings/SettingsStore.ts), чтение и запись в [LocalSettingsStore](../client/src/adapters/platform/LocalSettingsStore.ts) и элемент управления в [GeneralPanel](../client/src/features/settings/GeneralPanel.tsx) или [AudioPanel](../client/src/features/settings/AudioPanel.tsx). Для основных настроек дополните `SettingsChange` и черновик в [SettingsDialog](../client/src/features/settings/SettingsDialog.tsx), включая `open` и `reset`. Сохраняет и применяет изменения `changeSettings` в [App.tsx](../client/src/app/App.tsx). Настройку звука, которая должна сработать прямо в звонке, передаёт в него [applyAudioSettings](../client/src/features/settings/applyAudioSettings.ts).
 
-**Голосовой движок или хостинг.** Порядок замены описан в [руководстве](voice.md#как-заменить-часть-реализации) и в разделе [«Смена хостинга»](#смена-хостинга).
+**Голосовой движок.** Порядок замены описан в [руководстве](voice.md#как-заменить-часть-реализации).
 
 ## Приложение Windows и веб-клиент
 
@@ -79,11 +78,10 @@ scripts/                локальный запуск и сборки
 | Изменить звуки входа и выхода друзей | [CallSounds.ts](../client/src/features/voice/CallSounds.ts) решает, когда играть, [playCallSound.ts](../client/src/adapters/platform/playCallSound.ts) задаёт сами ноты |
 | Изменить порядок входа, выхода и управления звуком | [VoiceSession.ts](../client/src/voice/VoiceSession.ts) |
 | Подписать React на состояние звонка | [useVoiceSession.ts](../client/src/features/voice/useVoiceSession.ts) |
-| Изменить обмен с облачным сервером | [DadisLobby](../client/src/adapters/dadis/DadisLobby.ts) для лобби, [DadisTransport](../client/src/features/voice/engine/dadis/DadisTransport.ts) для звонка |
-| Изменить работу с микрофоном, воспроизведением и восстановлением WebRTC | [engine/rtc](../client/src/features/voice/engine/rtc/) |
-| Подключить свой протокол к WebRTC | [RtcTransport](../client/src/features/voice/engine/rtc/RtcTransport.ts) и его реализация [DadisTransport](../client/src/features/voice/engine/dadis/DadisTransport.ts) |
+| Изменить обмен с сервером | [DadisLobby](../client/src/adapters/dadis/DadisLobby.ts) для лобби, [DadisAccount](../client/src/adapters/dadis/DadisAccount.ts) для аккаунта, [LiveKitVoiceAccess](../client/src/adapters/livekit/LiveKitVoiceAccess.ts) для входа в звонок |
 | Изменить порог и обработку голоса | [engine/activation](../client/src/features/voice/engine/activation/) |
-| Изменить локальную интеграцию LiveKit | [engine/livekit](../client/src/features/voice/engine/livekit/) и [adapters/livekit](../client/src/adapters/livekit/) |
+| Изменить работу с LiveKit: микрофон, воспроизведение, восстановление связи | [engine/livekit](../client/src/features/voice/engine/livekit/) |
+| Изменить громкость выше 100% | [engine/playback](../client/src/features/voice/engine/playback/) |
 | Изменить доступ к устройствам, горячие клавиши и хранение настроек | [adapters/platform](../client/src/adapters/platform/) |
 | Изменить окно, трей и глобальную клавишу Windows | [src-tauri/src](../client/src-tauri/src/) |
 | Изменить проверку полей и адреса сервера | [shared](../client/src/shared/) |
@@ -94,67 +92,52 @@ scripts/                локальный запуск и сборки
 
 Публичный интерфейс голосового модуля определён в [voice/index.ts](../client/src/voice/index.ts). Подключение без React, замена реализаций и правила зависимостей описаны в [руководстве](voice.md).
 
-## Облачный сервер v0.5
+## Сервер
 
-Облачный сервер собирается отдельно от локального сервера LiveKit. У них разные протоколы подключения. На этапе v0.5 клиент Dadis.exe остаётся основной целью, а браузерная сборка помогает проверять общий код звонка. [Проверка с клиентом Dadis](../tests/voice/cloudflare-client.mjs) использует локальный Worker и тестовый ретранслятор. [Проверка настоящего SFU](../tests/voice/cloudflare-audio.mjs) требует публикации Worker.
+[dadis-server](../server/livekit/src/) отвечает за лобби, аккаунты, доступ к звонку и обновления. Голос через него не проходит, его принимает и раздаёт LiveKit.
 
 | Модуль | Ответственность |
 | --- | --- |
-| [dadis-protocol](../shared/protocol/src/lib.rs) | Команды и события `dadis.v1` и `dadis.lobby.v1`, публичные сведения об участнике и проверка входящих сообщений. Эти типы может использовать будущий клиент на Rust. |
-| [dadis-core](../server/core/src/) | Правила без обращения к сети, часам, генератору ID или Cloudflare. |
-| [dadis-cloudflare](../server/cloudflare/src/) | Принимает соединения, хранит состояние и выполняет решения ядра. Передаёт ему ID, время и актуальный состав комнаты. |
+| [dadis-protocol](../shared/protocol/src/lib.rs) | Сообщения лобби `dadis.lobby.v1` и аккаунтов, проверка входящих команд. См. [описание](../shared/protocol/README.md). |
+| [dadis-core](../server/core/src/) | Правила без обращения к сети, часам, базе данных и генератору ID. |
+| [dadis-server](../server/livekit/src/) | Принимает запросы, хранит данные и выполняет решения ядра. Передаёт ему ID и время. |
 
 Внутри `dadis-core`:
 
 | Файл | Что решает |
 | --- | --- |
-| [access](../server/core/src/access/) | Подходит ли приглашение или общий код лобби, как выглядят ключи аккаунта |
+| [access](../server/core/src/access/) | Подходит ли общий код лобби, как выглядят ключи аккаунта |
 | [account.rs](../server/core/src/account.rs) | Какое имя допустимо и сколько аккаунтов помещается |
 | [lobby.rs](../server/core/src/lobby.rs) | Можно ли создать или удалить группу |
-| [room.rs](../server/core/src/room.rs) | Можно ли публиковать звук и подписываться, какие дорожки закрыть после выхода |
 | [limits.rs](../server/core/src/limits.rs) | Длина имён и частота сообщений |
-| [media.rs](../server/core/src/media.rs) | Интерфейс `MediaServer`, через который комната обращается к медиасерверу |
 
-Внутри `dadis-cloudflare`, по пути запроса:
+Внутри `dadis-server`:
 
 | Файл | Что делает |
 | --- | --- |
-| [http.rs](../server/cloudflare/src/http.rs) | Публичные маршруты, проверка полей, частоты входов и кодов доступа |
-| [durable_objects.rs](../server/cloudflare/src/durable_objects.rs) | Находит нужное лобби или комнату и передаёт им подключение |
-| [lobby.rs](../server/cloudflare/src/lobby.rs) | Durable Object `Lobby`, один на всех. Хранит список групп и рассылает изменения |
-| [room](../server/cloudflare/src/room/) | Durable Object `VoiceRoom`, свой у каждой комнаты. `mod.rs` отвечает за вход и выход, `negotiation.rs` — за согласование звука |
-| [sfu.rs](../server/cloudflare/src/sfu.rs) | `RealtimeSfu` обменивается описаниями сессий с API Cloudflare и закрывает дорожки. Аудиопакеты идут между клиентом и SFU напрямую |
-| [websocket.rs](../server/cloudflare/src/websocket.rs) | Общие действия с WebSocket для лобби и комнат |
+| [api](../server/livekit/src/api/) | HTTP-маршруты: токены LiveKit, лобби, аккаунты и файлы обновлений |
+| [lobby.rs](../server/livekit/src/lobby.rs) | Держит список групп в памяти и в `groups.json`, рассылает изменения |
+| [accounts.rs](../server/livekit/src/accounts.rs) | Хранит людей и их компьютеры в SQLite |
+| [token.rs](../server/livekit/src/token.rs) | Подписывает токен LiveKit для одной комнаты |
+| [config.rs](../server/livekit/src/config.rs) | Читает и проверяет настройки |
+| [admin.rs](../server/livekit/src/admin.rs) | Команды владельца `users` и `new-key` |
 
-Пример подписки. Клиент отправляет ID участника из списка своей комнаты. Ядро проверяет состояние публикации и возвращает действие `Subscribe`. Облачный адаптер запрашивает дорожку у SFU и повторно проверяет состав комнаты перед отправкой ответа. Если источник уже вышел, адаптер закрывает лишнюю дорожку и прерывает согласование.
+Адрес сервера и код лобби попадают в Dadis.exe при сборке для друзей. [build.rs](../client/src-tauri/build.rs) берёт их из `server/.env.vps`, а оболочка отдаёт приложению командами `server_url` и `lobby_key`. Старые адреса в настройках такая сборка игнорирует. Установка описана в [инструкции для VPS](vps.md).
 
 ### Диагностика
 
-Сбор статистики и ошибок находится в двух папках. Остальной код только сообщает им о событиях.
+Папка [client/src/features/diagnostics](../client/src/features/diagnostics/) собирает статистику и ошибки приложения. Остальной код только сообщает ей о событиях.
 
-| Папка | Что внутри |
+| Файл | Что внутри |
 | --- | --- |
-| Cloudflare, [server/cloudflare/src/diagnostics](../server/cloudflare/src/diagnostics/) | `mod.rs` описывает все записи журнала. `media.rs` оборачивает `MediaServer` и измеряет каждый запрос к SFU. |
-| Приложение, [client/src/features/diagnostics](../client/src/features/diagnostics/) | `Diagnostics.ts` ведёт журнал звонка, лобби, аккаунта и соединения. `traffic.ts` считает трафик, задержку и потери через `getStats()`. `report.ts` готовит отчёт, `DiagnosticsPanel.tsx` показывает вкладку в настройках. |
+| `Diagnostics.ts` | Журнал звонка, лобби и аккаунта |
+| `traffic.ts` | Трафик, задержка и потери через `getStats()` |
+| `report.ts` | Отчёт, который можно скопировать |
+| `DiagnosticsPanel.tsx` | Вкладка в настройках |
 
-Приложение хранит данные в памяти до закрытия и никуда их не отправляет. Трафик измеряется только для движка Cloudflare. ID подключения совпадает в отчёте приложения (`joined as`) и в журнале Worker (`member`), по нему можно сопоставить обе стороны.
+Соединения WebRTC спрятаны внутри SDK LiveKit. [LiveKitPeers](../client/src/features/voice/engine/livekit/LiveKitPeers.ts) достаёт их через внутреннее поле SDK. После обновления `livekit-client` запустите [тест со своим сервером](vps.md#проверить-на-своём-компьютере), он проверяет и статистику.
 
-Не передавайте в диагностику имена, названия комнат, коды доступа, SDP и ID сессий SFU. Чтобы добавить событие на сервере, создайте функцию в `mod.rs`. В приложении используйте методы `Diagnostics`.
-
-### Смена хостинга
-
-Для запуска `dadis.v1` на VPS можно подключить [ядро](../server/core/src/room.rs) к Axum. Для этого нужны обработчик WebSocket, хранение состояния комнат и выполнение запросов SFU через нативный HTTP-клиент. У текущего маршрута `/api/token` другая задача. Готовой реализации `/v1/voice` в Axum пока нет.
-
-Сейчас на VPS работает другой вариант: [dadis-server](../server/livekit/src/) обслуживает то же лобби `/v1/lobby` по правилам `dadis-core`, а голос передаёт LiveKit. В клиенте это вариант `vps`: `DadisLobby` вместе с `LiveKitVoiceAccess` и `LiveKitEngine`. Вид сервера и адрес попадают в EXE при сборке через `DADIS_SERVER_KIND`. См. [установку на VPS](vps.md).
-
-Если свой SFU поддерживает текущее согласование, реализуйте `MediaServer` и верните новый адаптер из [media_server](../server/cloudflare/src/lib.rs). Так сохраняются правила комнат, обработчики WebSocket и приложение. Новый провайдер может потребовать другого согласования WebRTC и изменений в клиенте. Для текущего LiveKit сохраняется отдельный `LiveKitEngine`. См. [протокол](../shared/protocol/README.md) и [запуск Worker](cloudflare.md).
-
-## Вход через Cloudflare
-
-1. При сборке для друзей Rust читает локальный `client/worker.txt` по [образцу](../client/worker.txt.example). Адрес входит в EXE и доступен владельцу копии. Веб-сборка не читает этот файл. Оболочка Tauri возвращает адрес командой `worker_url` и отдаёт общий код лобби через `lobby_key` только для этого адреса. Старые адреса в настройках игнорируются. Секрет приложения SFU и ключ подписи приглашений остаются на сервере.
-2. [DadisLobby](../client/src/adapters/dadis/DadisLobby.ts) открывает WebSocket `/v1/lobby` с именем пользователя и кодом в списке подпротоколов. Worker проверяет доступ, Lobby отправляет список групп и рассылает изменения. В этом соединении нет аудио. В браузере имя и код для облачного режима вводятся вручную.
-3. При выборе группы [DadisVoiceAccess](../client/src/adapters/dadis/DadisVoiceAccess.ts) формирует WSS-адрес с именем и ID группы. Worker повторно проверяет код, а VoiceRoom запрашивает существование группы у Lobby. VoiceRoom выдаёт ID подключения, рассылает состав и согласует WebRTC с медиасервером. Удаление группы закрывает её голосовые соединения и запускает освобождение дорожек. Старые приглашения открывают изолированные прямые комнаты.
-4. [RtcMicrophone](../client/src/features/voice/engine/rtc/RtcMicrophone.ts) отвечает за захват и использует общий `VoiceProcessor` для активации. [RtcPlayback](../client/src/features/voice/engine/rtc/RtcPlayback.ts) управляет громкостью и устройством вывода. При потере связи клиент делает до трёх повторных попыток с тем же кодом доступа. В режиме Push-to-Talk нужно снова нажать кнопку. После окончательного разрыва или выхода движок освобождает микрофон и соединения.
+Приложение хранит данные в памяти до закрытия и никуда их не отправляет. Не передавайте в диагностику имена, названия комнат, коды доступа и SDP.
 
 ## Вход через LiveKit
 
@@ -167,7 +150,7 @@ scripts/                локальный запуск и сборки
 
 ## Аккаунты
 
-Аккаунты есть только на своём сервере, вариант `vps`. Остальной код задаёт этой части один вопрос: чей это ключ компьютера? Поэтому чат или аватары смогут ссылаться на ID пользователя и не знать, как он вошёл.
+Аккаунты есть на сервере с лобби, в клиенте это вариант `vps`. На локальном сервере для разработки их нет. Остальной код задаёт этой части один вопрос: чей это ключ компьютера? Поэтому чат или аватары смогут ссылаться на ID пользователя и не знать, как он вошёл.
 
 | Ключ | Кто его видит | Для чего |
 | --- | --- | --- |
@@ -192,7 +175,7 @@ scripts/                локальный запуск и сборки
 
 ## Обновления
 
-Обновляется только Dadis для [своего сервера](vps.md#4-выпустить-dadis-для-друзей). Сборка для Cloudflare и локальные сборки не знают адреса обновлений и ничего не проверяют.
+Обновляется только Dadis для [своего сервера](vps.md#4-выпустить-dadis-для-друзей). Локальные сборки не знают адреса обновлений и ничего не проверяют.
 
 1. [release.mjs](../server/vps/release.mjs) увеличивает версию, собирает установщик через [package-friends.mjs](../scripts/package-friends.mjs) и кладёт его в `/var/lib/dadis/updates` вместе с `latest.json`. Там записаны версия, адрес файла и подпись.
 2. [DesktopUpdate](../client/src/adapters/platform/DesktopUpdate.ts) при запуске и раз в час просит [updates.rs](../client/src-tauri/src/updates.rs) сравнить версии. Запрос идёт с ключом компьютера, а до входа в аккаунт с кодом лобби. Без них [сервер](../server/livekit/src/api/updates.rs) файлы не отдаёт, потому что в установщике есть код лобби.
@@ -207,7 +190,7 @@ scripts/                локальный запуск и сборки
 
 ## Интерфейс комнаты
 
-[RoomScene](../client/src/features/rooms/RoomScene.tsx) показывает пейзаж и панель управления на экране входа и во время звонка. До подключения отображаются только данные из формы. [CallPanel](../client/src/features/rooms/CallPanel.tsx) получает участников и состояние звука из `VoiceSession`. Аватары подбираются локально. Громкость каждого человека меняется от 0 до 200%. [LocalSettingsStore](../client/src/adapters/platform/LocalSettingsStore.ts) хранит её на этом компьютере в `dadis-volumes` по постоянному ID из [аккаунта](#аккаунты), поэтому она сохраняется после перезапуска и смены имени. На локальном сервере без аккаунтов вместо ID служит имя. В движке Cloudflare громкость действует только до конца звонка.
+[RoomScene](../client/src/features/rooms/RoomScene.tsx) показывает пейзаж и панель управления на экране входа и во время звонка. До подключения отображаются только данные из формы. [CallPanel](../client/src/features/rooms/CallPanel.tsx) получает участников и состояние звука из `VoiceSession`. Аватары подбираются локально. Громкость каждого человека меняется от 0 до 200%. [LocalSettingsStore](../client/src/adapters/platform/LocalSettingsStore.ts) хранит её на этом компьютере в `dadis-volumes` по постоянному ID из [аккаунта](#аккаунты), поэтому она сохраняется после перезапуска и смены имени. На локальном сервере без аккаунтов вместо ID служит имя.
 
 До 100% громкость задаёт обычный элемент `audio`. Выше [VolumeBoost](../client/src/features/voice/engine/playback/VolumeBoost.ts) проводит звук этого человека через усилитель Web Audio с ограничителем пиков. Если усилитель не запустился, человека слышно на 100%.
 
@@ -284,4 +267,4 @@ cargo run --release --locked -p dadis-server
 
 ## Границы прототипа
 
-На Cloudflare код лобби общий для всех друзей, отдельных учётных записей нет. На своём сервере есть [аккаунты](#аккаунты), но права у всех одинаковые. Без `DADIS_LOBBY_KEY` любой, кто имеет доступ к API, может получить токен для любой комнаты, поэтому не открывайте такой сервер наружу.
+У всех [аккаунтов](#аккаунты) права одинаковые. Без `DADIS_LOBBY_KEY` любой, кто имеет доступ к API, может получить токен для любой комнаты, поэтому не открывайте такой сервер наружу.

@@ -261,15 +261,6 @@ button.info-card:hover {
 #voice-activity[data-active="true"] {
   color: var(--online);
 }
-.switch-invitation {
-  display: block;
-  margin-top: 16px;
-}
-@media (min-width: 691px) and (max-width: 920px) {
-  .info-cards:has(#invitation) .info-card > svg {
-    display: none;
-  }
-}
 @media (max-width: 690px) {
   .scene {
     height: clamp(254px, 49vh, 420px);

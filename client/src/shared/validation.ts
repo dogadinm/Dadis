@@ -35,7 +35,7 @@ export function isValidNickname(value: string) {
   return !!value.trim() && Array.from(value).length <= NAME_LIMIT && !/\p{Cc}/u.test(value);
 }
 
-// The Worker rejects U+0000-U+001F in names of people, rooms and groups.
+// The server rejects U+0000-U+001F in names of people, rooms and groups.
 export function hasControlCharacters(value: string) {
   return Array.from(value).some((char) => char.charCodeAt(0) < 32);
 }

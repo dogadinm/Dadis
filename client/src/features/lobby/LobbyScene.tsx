@@ -86,9 +86,7 @@ export function LobbyScene({
       <div className="mic-preference">
         {failure ? (
           <div>
-            <strong>
-              {failure === "invalid_code" ? "Нужно обновить приложение" : "Лобби недоступно"}
-            </strong>
+            <strong>Лобби недоступно</strong>
             <p>Проверьте соединение и версию приложения.</p>
           </div>
         ) : (

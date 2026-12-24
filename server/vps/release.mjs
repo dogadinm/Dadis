@@ -99,7 +99,7 @@ async function release() {
   );
   const version = nextVersion(current, published);
   setVersion(version);
-  const { installer, signature } = packageForFriends("vps");
+  const { installer, signature } = packageForFriends();
   const latest = fileURLToPath(
     new URL("../../target/friends-vps/latest.json", import.meta.url),
   );

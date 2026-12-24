@@ -36,6 +36,5 @@ export interface SettingsStore {
   saveServer(server: string): void;
   saveAudio(audio: AudioSettings): void;
   saveAccent(accent: Accent): void;
-  saveName(name: string): void;
   saveLastRoom(room: string, name: string): void;
 }

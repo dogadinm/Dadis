@@ -1,12 +1,12 @@
 import type { VoiceError, VoiceSession } from "../../voice";
 import type { Account } from "../account/Account";
 import type { Lobby } from "../lobby/Lobby";
-import { noTraffic, TrafficMeter, type Traffic } from "./traffic";
+import { noTraffic, TrafficMeter, type MeasuredPeer, type Traffic } from "./traffic";
 
 const sampleMs = 5_000;
 const eventLimit = 100;
 
-export type DiagnosticSource = "call" | "lobby" | "account" | "connection";
+export type DiagnosticSource = "call" | "lobby" | "account";
 
 export interface DiagnosticEvent {
   readonly id: number;
@@ -21,11 +21,9 @@ export interface DiagnosticsSnapshot {
   readonly events: readonly DiagnosticEvent[];
 }
 
-// The only calls a WebRTC transport makes. Reasons must not contain names, codes or SDP.
+// A voice engine reports each of its WebRTC connections here once.
 export interface ConnectionMonitor {
-  joined(connectionId: string): void;
-  peer(peer: RTCPeerConnection): void;
-  failed(reason: string): void;
+  peer(peer: MeasuredPeer): void;
 }
 
 function describe({ kind, status, cause }: VoiceError) {
@@ -99,17 +97,9 @@ export class Diagnostics implements ConnectionMonitor {
     });
   }
 
-  joined(connectionId: string) {
-    this.record("connection", "joined as " + connectionId);
-  }
-
-  peer(peer: RTCPeerConnection) {
+  peer(peer: MeasuredPeer) {
     this.meter.add(peer);
     this.timer ??= setInterval(() => void this.refresh(), sampleMs);
-  }
-
-  failed(reason: string) {
-    this.record("connection", "failed: " + reason);
   }
 
   refresh = async () => {

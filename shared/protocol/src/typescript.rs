@@ -1,7 +1,7 @@
 //! Keeps the TypeScript client in step with the Rust message types.
 use ts_rs::{Config, TS};
 
-use crate::{account, lobby, voice};
+use crate::{account, lobby};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -13,15 +13,10 @@ fn generate() -> String {
     let mut out = format!(
         "// Generated from shared/protocol. Do not edit.\n\
          // Run npm --prefix client run protocol after changing the Rust types.\n\n\
-         export const VOICE_PROTOCOL = \"{}\";\n\
          export const LOBBY_PROTOCOL = \"{}\";\n",
-        voice::PROTOCOL,
         lobby::PROTOCOL
     );
     for declaration in [
-        voice::Participant::decl(&config),
-        voice::Command::decl(&config),
-        voice::Event::decl(&config),
         lobby::Group::decl(&config),
         lobby::Command::decl(&config),
         lobby::Event::decl(&config),

@@ -99,13 +99,9 @@ export class LocalSettingsStore implements SettingsStore, VolumeStore {
     save(keys.server, normalizeServerUrl(server));
   }
 
-  saveName(name: string) {
-    save(keys.name, trimJoinValue(name));
-  }
-
   saveLastRoom(room: string, name: string) {
     save(keys.room, trimJoinValue(room));
-    this.saveName(name);
+    save(keys.name, trimJoinValue(name));
   }
 
   loadVolume(person: string) {

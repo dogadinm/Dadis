@@ -4,7 +4,6 @@ import { isTauri } from "@tauri-apps/api/core";
 import { lobbyToken } from "./adapters/dadis/accessCodes";
 import { DadisAccount } from "./adapters/dadis/DadisAccount";
 import { DadisLobby } from "./adapters/dadis/DadisLobby";
-import { DadisVoiceAccess } from "./adapters/dadis/DadisVoiceAccess";
 import { defaultServerUrl } from "./adapters/defaultServerUrl";
 import { LiveKitVoiceAccess } from "./adapters/livekit/LiveKitVoiceAccess";
 import { createAccountStore } from "./adapters/platform/accountStore";
@@ -19,10 +18,8 @@ import { voiceBackendSelector } from "./adapters/voiceBackend";
 import App from "./app/App";
 import { Diagnostics } from "./features/diagnostics/Diagnostics";
 import { CallSounds } from "./features/voice/CallSounds";
-import { DadisTransport } from "./features/voice/engine/dadis/DadisTransport";
 import { LiveKitEngine } from "./features/voice/engine/livekit/LiveKitEngine";
-import { RtcVoiceEngine } from "./features/voice/engine/rtc/RtcVoiceEngine";
-import { VoiceSession } from "./voice";
+import { VoiceSession, type VoiceEvents } from "./voice";
 import { version } from "../package.json";
 
 // Shared styles first, then every feature. Later files may refine the earlier ones.
@@ -53,46 +50,36 @@ const callSounds = new CallSounds((sound) => {
 const accountStore = createAccountStore();
 const accounts = new Map<string, DadisAccount>();
 
-// Only the own server distributes updates.
+// Only Dadis.exe for friends knows where its updates are.
 const update =
-  pinned?.kind === "vps"
-    ? new DesktopUpdate(async () => {
-        const account = accountOn(pinned.url);
-        await loaded(account);
-        return account.token() ?? lobbyToken(pinned.lobbyCode);
-      })
-    : undefined;
+  pinned &&
+  new DesktopUpdate(async () => {
+    const account = accountOn(pinned.url);
+    await loaded(account);
+    return account.token() ?? lobbyToken(pinned.lobbyCode);
+  });
 
 const selectBackend = voiceBackendSelector(
   {
-    // Named after its hosting. The classes speak the Dadis protocol, which any host can serve.
-    cloudflare: {
-      requiresInvitation: true,
-      createLobby: (server) => {
-        const code = pinnedCode(server);
-        return watched(new DadisLobby(server, code === undefined ? undefined : () => lobbyToken(code)));
-      },
-      createAccess: (server) => new DadisVoiceAccess(server),
-      createEngine: (events) =>
-        new RtcVoiceEngine(events, (callbacks) => new DadisTransport(callbacks, undefined, diagnostics)),
-    },
-    // An own server: the same lobby, but people have accounts and LiveKit carries the voice.
+    // The server for friends, usually on a VPS.
     vps: {
-      requiresInvitation: true,
       createAccount: accountOn,
       createLobby: (server) => watched(new DadisLobby(server, accountOn(server).token)),
       createAccess: (server) => new LiveKitVoiceAccess(server),
-      createEngine: (events) => new LiveKitEngine(events, settingsStore),
+      createEngine,
     },
     // The local server for development has rooms instead of a lobby.
     livekit: {
-      requiresInvitation: false,
       createAccess: (server) => new LiveKitVoiceAccess(server),
-      createEngine: (events) => new LiveKitEngine(events, settingsStore),
+      createEngine,
     },
   },
-  pinned?.kind ?? import.meta.env.VITE_DADIS_VOICE_BACKEND,
+  pinned ? "vps" : import.meta.env.VITE_DADIS_VOICE_BACKEND,
 );
+
+function createEngine(events: VoiceEvents) {
+  return new LiveKitEngine(events, settingsStore, diagnostics);
+}
 
 function pinnedCode(server: string) {
   return server === pinned?.url ? pinned.lobbyCode : undefined;
@@ -148,7 +135,6 @@ createRoot(document.getElementById("root")!).render(
       createSession={createSession}
       createAccount={(server) => selectBackend(server).createAccount?.(server)}
       createLobby={(server) => selectBackend(server).createLobby?.(server)}
-      requiresInvitation={(server) => selectBackend(server).requiresInvitation}
     />
   </StrictMode>,
 );

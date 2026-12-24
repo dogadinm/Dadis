@@ -8,5 +8,6 @@ export interface RoomAccess {
 }
 
 export interface RoomAccessProvider {
-  request(room: string, name: string, signal: AbortSignal, invitation?: string): Promise<RoomAccess>;
+  // The access code is what a server with a lobby expects from a person who is signed in.
+  request(room: string, name: string, signal: AbortSignal, accessCode?: string): Promise<RoomAccess>;
 }

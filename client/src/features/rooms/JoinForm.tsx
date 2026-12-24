@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Headphones, KeyRound, LoaderCircle, Mic, MicOff, Pencil, UserRound } from "lucide-react";
+import { Headphones, LoaderCircle, Mic, MicOff, Pencil, UserRound } from "lucide-react";
 import { trimJoinValue } from "../../shared/validation";
 import { Avatar } from "../../shared/Avatar";
 import night from "../../shared/art/night.svg";
@@ -8,7 +7,6 @@ import { RoomScene } from "./RoomScene";
 interface JoinFormProps {
   name: string;
   room: string;
-  requiresInvitation: boolean;
   joining: boolean;
   leaving: boolean;
   voiceMode?: boolean;
@@ -17,15 +15,13 @@ interface JoinFormProps {
   onMic: () => void;
   onNameChange: (value: string) => void;
   onRoomChange: (value: string) => void;
-  onInvitationChange: () => void;
-  onJoin: (invitation?: string) => void;
+  onJoin: () => void;
   onCancel: () => void;
 }
 
 export function JoinForm({
   name,
   room,
-  requiresInvitation,
   joining,
   leaving,
   micOn,
@@ -34,14 +30,10 @@ export function JoinForm({
   onMic,
   onNameChange,
   onRoomChange,
-  onInvitationChange,
   onJoin,
   onCancel,
 }: JoinFormProps) {
-  const [invitation, setInvitation] = useState("");
-  const code = requiresInvitation ? trimJoinValue(invitation) : undefined;
   const pending = joining || leaving;
-  const canJoin = !pending && (!requiresInvitation || !!code);
   const displayName = trimJoinValue(name);
   const title = trimJoinValue(room);
   const micLabel = micOn ? "Выключить микрофон перед входом" : "Включить микрофон перед входом";
@@ -50,7 +42,7 @@ export function JoinForm({
       id="join-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (canJoin) onJoin(code);
+        if (!pending) onJoin();
       }}
     >
       <RoomScene
@@ -81,7 +73,7 @@ export function JoinForm({
                 {micOn ? <Mic /> : <MicOff />}
               </button>
             )}
-            <button type="submit" className="primary" disabled={!canJoin}>
+            <button type="submit" className="primary" disabled={pending}>
               {pending ? (
                 <>
                   <LoaderCircle className="spinner" size={19} />
@@ -146,38 +138,11 @@ export function JoinForm({
               autoComplete="off"
               disabled={pending}
               value={room}
-              onChange={(e) => {
-                if (trimJoinValue(e.target.value) !== title) setInvitation("");
-                onRoomChange(e.target.value);
-              }}
+              onChange={(e) => onRoomChange(e.target.value)}
             />
           </span>
           <Pencil size={16} />
         </label>
-        {requiresInvitation && (
-          <label className="info-card">
-            <span className="user-icon">
-              <KeyRound size={23} />
-            </span>
-            <span className="card-copy">
-              <span>Код приглашения</span>
-              <input
-                id="invitation"
-                type="password"
-                required
-                placeholder="Вставьте код"
-                autoComplete="off"
-                disabled={pending}
-                value={invitation}
-                onChange={(e) => {
-                  setInvitation(e.target.value);
-                  onInvitationChange();
-                }}
-              />
-            </span>
-            <Pencil size={16} />
-          </label>
-        )}
       </div>
     </form>
   );

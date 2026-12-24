@@ -2,7 +2,6 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { VoiceSession, VoiceSessionState } from "../../voice";
 import { GroupSidebar } from "./GroupSidebar";
 import type { Lobby, LobbySnapshot } from "./Lobby";
-import { LobbyLogin } from "./LobbyLogin";
 import { lobbyMessages } from "./lobbyMessages";
 import { LobbyScene } from "./LobbyScene";
 import { useGroupCall } from "./useGroupCall";
@@ -12,10 +11,7 @@ interface LobbyViewProps {
   state: LobbySnapshot;
   session: VoiceSession;
   voice: VoiceSessionState;
-  // The credentials are known in advance, so there is no login form.
-  autoConnect: boolean;
   name: string;
-  onNameChange: (value: string) => void;
   startMic: boolean;
   onStartMic: (enabled: boolean) => void;
   talkKey?: string;
@@ -29,9 +25,7 @@ export function LobbyView({
   state,
   session,
   voice,
-  autoConnect,
   name,
-  onNameChange,
   startMic,
   onStartMic,
   talkKey,
@@ -52,31 +46,9 @@ export function LobbyView({
   const initialName = useRef(name);
 
   useEffect(() => {
-    if (autoConnect) lobby.connect(initialName.current, "");
+    lobby.connect(initialName.current);
     return () => lobby.disconnect();
-  }, [lobby, autoConnect]);
-
-  if (!autoConnect && (state.phase === "offline" || state.phase === "connecting")) {
-    return (
-      <LobbyLogin
-        name={name}
-        busy={state.phase === "connecting"}
-        onNameChange={onNameChange}
-        onEnter={(user, code) => {
-          onNameChange(user);
-          lobby.connect(user, code);
-        }}
-        onEdit={lobby.clearError}
-        onCancel={lobby.disconnect}
-        error={error}
-      />
-    );
-  }
-
-  function exit() {
-    home();
-    lobby.disconnect();
-  }
+  }, [lobby]);
 
   return (
     <div className="lobby-layout">
@@ -88,7 +60,6 @@ export function LobbyView({
         switching={pending || voice.busy}
         onSelect={enter}
         onHome={home}
-        onExit={autoConnect ? undefined : exit}
         onCreate={lobby.create}
         onDelete={lobby.remove}
       />
@@ -103,7 +74,7 @@ export function LobbyView({
             onStartMic={onStartMic}
             talkKey={talkKey}
             onCancel={home}
-            onRetry={() => lobby.connect(name, "")}
+            onRetry={() => lobby.connect(name)}
           />
         )}
         {state.phase === "reconnecting" && children && (

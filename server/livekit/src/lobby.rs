@@ -1,5 +1,4 @@
 //! The shared list of groups in memory, with a copy on disk. The rules are in `dadis_core::lobby`.
-//! The server for Cloudflare does the same with a Durable Object.
 use std::{fs, io, path::PathBuf, time::Duration};
 
 use anyhow::Context;

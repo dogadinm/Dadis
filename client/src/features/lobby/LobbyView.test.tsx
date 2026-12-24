@@ -26,7 +26,6 @@ function fakeLobby(initial: Partial<LobbySnapshot>) {
     },
     connect: vi.fn(),
     disconnect: vi.fn(),
-    clearError: vi.fn(),
     create: vi.fn(),
     remove: vi.fn(),
     voiceToken: vi.fn<Lobby["voiceToken"]>((id) => "token-" + id),
@@ -38,7 +37,7 @@ function fakeLobby(initial: Partial<LobbySnapshot>) {
   return { lobby, update };
 }
 
-function setup(initial: Partial<LobbySnapshot> = {}, autoConnect = true) {
+function setup(initial: Partial<LobbySnapshot> = {}) {
   const { lobby, update } = fakeLobby(initial);
   const request = vi.fn<RoomAccessProvider["request"]>(async (room, name) => ({
     room,
@@ -77,20 +76,18 @@ function setup(initial: Partial<LobbySnapshot> = {}, autoConnect = true) {
     const state = useSyncExternalStore(lobby.subscribe, lobby.getSnapshot);
     const voice = useVoiceSession(session);
     const [startMic, setStartMic] = useState(true);
-    const [name, setName] = useState("Alex");
+    const name = "Alex";
     return (
       <LobbyView
         lobby={lobby}
         state={state}
         session={session}
         voice={voice}
-        autoConnect={autoConnect}
         name={name}
-        onNameChange={setName}
         startMic={startMic}
         onStartMic={setStartMic}
-        onJoin={async (id, micEnabled, invitation) => {
-          await session.join(id, name, { micEnabled, invitation });
+        onJoin={async (id, micEnabled, accessCode) => {
+          await session.join(id, name, { micEnabled, accessCode });
         }}
       >
         {voice.call && <p>Звонок: {voice.call.room}</p>}
@@ -188,22 +185,6 @@ it("keeps the call while the lobby reconnects and ends it when the lobby is lost
   await act(async () => update({ phase: "offline", groups: [], error: "connection" }));
   expect(leave).toHaveBeenCalledOnce();
   expect(screen.getByText("Лобби недоступно")).toBeTruthy();
-});
-
-it("asks for a code when it is not known in advance and leaves the call on exit", async () => {
-  const { lobby, update, leave, session } = setup({ phase: "offline", groups: [] }, false);
-  expect(lobby.connect).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText("Ваше имя"), { target: { value: " Миша " } });
-  fireEvent.change(screen.getByLabelText("Код лобби"), { target: { value: " code " } });
-  await press("Войти в лобби");
-  expect(lobby.connect).toHaveBeenCalledExactlyOnceWith("Миша", "code");
-
-  update({ phase: "online", groups: [games] });
-  await enterGames();
-  await press("Выйти из лобби");
-  expect(leave).toHaveBeenCalledOnce();
-  expect(lobby.disconnect).toHaveBeenCalledOnce();
-  expect(session.getSnapshot().phase).toBe("disconnected");
 });
 
 it("starts no call when unmounted while leaving the previous one", async () => {

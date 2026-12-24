@@ -82,8 +82,7 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
         .merge(private))
 }
 
-/// Open the shared list of groups. The messages are the same as on Cloudflare, but a device key
-/// takes the place of the lobby code.
+/// Open the shared list of groups for a computer that is signed in to an account.
 async fn join_lobby(
     State(app): State<Arc<App>>,
     headers: HeaderMap,

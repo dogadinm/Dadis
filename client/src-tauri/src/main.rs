@@ -20,7 +20,7 @@ fn main() {
     let mut builder = tauri::Builder::default();
     // A shortcut opens the window of Dadis that is already in the tray. Local builds and tests
     // may run next to the installed app.
-    if !pinned_server::worker_url().is_empty() && env::var_os(TEST_PROFILE).is_none() {
+    if !pinned_server::server_url().is_empty() && env::var_os(TEST_PROFILE).is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             tray::restore(app);
         }));
@@ -28,8 +28,7 @@ fn main() {
     let builder = updates::install(builder);
     #[cfg(windows)]
     let builder = talk_key::install(builder).invoke_handler(tauri::generate_handler![
-        pinned_server::worker_url,
-        pinned_server::server_kind,
+        pinned_server::server_url,
         pinned_server::lobby_key,
         account_store::load_account,
         account_store::save_account,
@@ -41,8 +40,7 @@ fn main() {
     ]);
     #[cfg(not(windows))]
     let builder = builder.invoke_handler(tauri::generate_handler![
-        pinned_server::worker_url,
-        pinned_server::server_kind,
+        pinned_server::server_url,
         pinned_server::lobby_key,
         updates::check_update,
         updates::install_update

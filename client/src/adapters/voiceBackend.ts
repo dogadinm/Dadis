@@ -4,17 +4,14 @@ import { isLocalHost, normalizeServerUrl } from "../shared/serverUrl";
 import type { CreateVoiceEngine, RoomAccessProvider } from "../voice";
 
 export interface VoiceBackend {
-  // Shows the invitation field in the form for a room. A backend with a lobby has no such form,
-  // so today only the tests turn it on.
-  requiresInvitation: boolean;
-  // Without accounts people enter a name and the lobby code each time.
+  // A server with a lobby has accounts too. Without them people enter a name and a room.
   createAccount?(server: string): Account;
   createLobby?(server: string): Lobby;
   createAccess(server: string): RoomAccessProvider;
   createEngine: CreateVoiceEngine;
 }
 
-type Backends = Record<"cloudflare" | "livekit", VoiceBackend> & Record<string, VoiceBackend>;
+type Backends = Record<"vps" | "livekit", VoiceBackend> & Record<string, VoiceBackend>;
 
 // Resolve access and media together. A failed remote join must never switch providers.
 export function voiceBackendSelector(backends: Backends, override?: string) {
@@ -24,7 +21,7 @@ export function voiceBackendSelector(backends: Backends, override?: string) {
   }
   return (server: string): VoiceBackend => {
     const { hostname } = new URL(normalizeServerUrl(server));
-    const key = configured === "auto" ? (isLocalHost(hostname) ? "livekit" : "cloudflare") : configured;
+    const key = configured === "auto" ? (isLocalHost(hostname) ? "livekit" : "vps") : configured;
     return backends[key];
   };
 }

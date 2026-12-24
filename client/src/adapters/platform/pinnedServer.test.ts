@@ -5,8 +5,7 @@ const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 
 vi.mock(import("@tauri-apps/api/core"), async (original) => ({ ...(await original()), invoke }));
 
-let workerUrl: string;
-let serverKind: string;
+let serverUrl: string;
 
 beforeEach(() => {
   // Start as the packaged friends client.
@@ -16,12 +15,12 @@ beforeEach(() => {
   vi.stubEnv("VITE_DADIS_LOCAL_HOST", undefined);
   vi.stubEnv("VITE_DADIS_LOCAL_PORT", undefined);
   vi.stubEnv("VITE_DADIS_VOICE_BACKEND", "auto");
-  workerUrl = "https://voice.example.org/";
-  serverKind = "cloudflare";
-  invoke.mockReset().mockImplementation(async (command: string) => {
-    if (command === "server_kind") return serverKind;
-    return command === "worker_url" ? workerUrl : "lobby-code";
-  });
+  serverUrl = "https://voice.example.org/";
+  invoke
+    .mockReset()
+    .mockImplementation(async (command: string) =>
+      command === "server_url" ? serverUrl : "lobby-code",
+    );
 });
 
 afterEach(() => {
@@ -32,20 +31,13 @@ afterEach(() => {
 it("asks the desktop shell for the lobby code of the normalized server", async () => {
   vi.stubEnv("VITE_DADIS_SERVER_URL", "https://other.example.org");
   expect(await loadPinnedServer()).toEqual({
-    kind: "cloudflare",
     url: "https://voice.example.org",
     lobbyCode: "lobby-code",
   });
   expect(invoke.mock.calls).toEqual([
-    ["worker_url"],
+    ["server_url"],
     ["lobby_key", { server: "https://voice.example.org" }],
-    ["server_kind"],
   ]);
-});
-
-it("knows that the build is for an own server", async () => {
-  serverKind = "vps";
-  expect(await loadPinnedServer()).toMatchObject({ kind: "vps" });
 });
 
 it("is the default for a packaged client without a selected backend", async () => {
@@ -55,8 +47,7 @@ it("is the default for a packaged client without a selected backend", async () =
 
 it("keeps the server but sends an empty code when the shell refuses it", async () => {
   invoke.mockImplementation(async (command: string) => {
-    if (command === "worker_url") return workerUrl;
-    if (command === "server_kind") return serverKind;
+    if (command === "server_url") return serverUrl;
     throw new Error("refused");
   });
   expect(await loadPinnedServer()).toMatchObject({
@@ -66,7 +57,7 @@ it("keeps the server but sends an empty code when the shell refuses it", async (
 });
 
 it.each(["", "http://voice.example.org"])("rejects the unsafe build address %j", async (address) => {
-  workerUrl = address;
+  serverUrl = address;
   await expect(loadPinnedServer()).rejects.toThrow();
   expect(invoke).toHaveBeenCalledOnce();
 });

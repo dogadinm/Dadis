@@ -11,7 +11,6 @@ export type VoiceErrorKind =
   | "activation"
   | "devices"
   | "playback"
-  | "iceTimeout"
   | "connection"
   | "disconnected"
   | "control";

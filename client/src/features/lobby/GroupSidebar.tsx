@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { AudioLines, House, LogOut, Plus, Trash2, Volume2 } from "lucide-react";
+import { AudioLines, House, Plus, Trash2, Volume2 } from "lucide-react";
 import { Avatar } from "../../shared/Avatar";
 import { GroupDialog, type GroupDialogHandle } from "./GroupDialog";
 import type { Group } from "./Lobby";
@@ -12,7 +12,6 @@ interface GroupSidebarProps {
   switching: boolean;
   onSelect: (group: Group) => void;
   onHome: () => void;
-  onExit?: () => void;
   onCreate: (name: string) => void;
   onDelete: (id: string) => void;
 }
@@ -25,7 +24,6 @@ export function GroupSidebar({
   switching,
   onSelect,
   onHome,
-  onExit,
   onCreate,
   onDelete,
 }: GroupSidebarProps) {
@@ -87,11 +85,6 @@ export function GroupSidebar({
           <strong title={name}>{name}</strong>
           <span>{offline ? "Нет связи" : "В сети"}</span>
         </div>
-        {onExit && (
-          <button id="exit-lobby" aria-label="Выйти из лобби" title="Выйти из лобби" onClick={onExit}>
-            <LogOut size={17} />
-          </button>
-        )}
       </div>
       <GroupDialog
         ref={dialog}

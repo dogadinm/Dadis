@@ -1,3 +1,6 @@
+// The part of RTCPeerConnection that is measured. An SDK may hide the connection itself.
+export type MeasuredPeer = Pick<RTCPeerConnection, "connectionState" | "getStats">;
+
 export interface Traffic {
   readonly sentBytes: number;
   readonly receivedBytes: number;
@@ -25,7 +28,7 @@ interface PeerTotals {
   route?: string;
 }
 
-async function readPeer(peer: RTCPeerConnection): Promise<PeerTotals> {
+async function readPeer(peer: MeasuredPeer): Promise<PeerTotals> {
   const totals: PeerTotals = { sent: 0, received: 0, packets: 0, lost: 0 };
   const report = await peer.getStats();
   report.forEach((entry) => {
@@ -46,7 +49,7 @@ async function readPeer(peer: RTCPeerConnection): Promise<PeerTotals> {
 
 // Adds up every connection of this run, including those replaced by a reconnect.
 export class TrafficMeter {
-  private readonly peers = new Map<RTCPeerConnection, PeerTotals | undefined>();
+  private readonly peers = new Map<MeasuredPeer, PeerTotals | undefined>();
   private sent = 0;
   private received = 0;
 
@@ -54,7 +57,7 @@ export class TrafficMeter {
     return this.peers.size > 0;
   }
 
-  add(peer: RTCPeerConnection) {
+  add(peer: MeasuredPeer) {
     this.peers.set(peer, undefined);
   }
 
@@ -86,7 +89,7 @@ export class TrafficMeter {
     };
   }
 
-  private retire(peer: RTCPeerConnection) {
+  private retire(peer: MeasuredPeer) {
     const last = this.peers.get(peer);
     this.peers.delete(peer);
     this.sent += last?.sent ?? 0;

@@ -5,7 +5,6 @@ const sources: Record<DiagnosticSource, string> = {
   call: "Звонок",
   lobby: "Лобби",
   account: "Аккаунт",
-  connection: "Связь",
 };
 
 export function metrics(traffic: Traffic, reconnects: number): [label: string, value: string][] {

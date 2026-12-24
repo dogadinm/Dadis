@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { VoiceError, VoiceSession, type VoiceEvents } from "../../voice";
 import { Diagnostics } from "./Diagnostics";
+import type { Lobby, LobbySnapshot } from "../lobby/Lobby";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { createReport } from "./report";
 
@@ -106,11 +107,29 @@ it("records call phases and errors without private details", async () => {
   expect(report).not.toMatch(/private|secret|Alex|192\.0\.2/i);
 });
 
+function watchLobby(diagnostics: Diagnostics) {
+  let state: LobbySnapshot = { phase: "offline", groups: [], error: null };
+  let changed = () => {};
+  diagnostics.watchLobby({
+    getSnapshot: () => state,
+    subscribe: (listener: () => void) => {
+      changed = listener;
+      return () => {};
+    },
+  } as unknown as Lobby);
+  return (changes: Partial<LobbySnapshot>) => {
+    state = { ...state, ...changes };
+    changed();
+  };
+}
+
 it("keeps only the latest events", () => {
   const diagnostics = create();
-  for (let i = 0; i < 105; i++) diagnostics.failed(String(i));
+  const change = watchLobby(diagnostics);
+  for (let i = 0; i < 105; i++) change({ phase: i % 2 ? "online" : "reconnecting" });
+  change({ phase: "offline" });
   expect(texts(diagnostics)).toHaveLength(100);
-  expect(texts(diagnostics).at(-1)).toBe("failed: 104");
+  expect(texts(diagnostics).at(-1)).toBe("offline");
 });
 
 it("shows the newest event first and copies the report", async () => {
@@ -118,12 +137,13 @@ it("shows the newest event first and copies the report", async () => {
   const writeText = vi.fn(async () => {});
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   const diagnostics = create();
-  diagnostics.joined("id-1");
-  diagnostics.failed("socket closed 1006");
+  const change = watchLobby(diagnostics);
+  change({ phase: "online" });
+  change({ phase: "offline", error: "timeout" });
   render(<DiagnosticsPanel diagnostics={diagnostics} />);
   const items = screen.getAllByRole("listitem").map((item) => item.textContent);
-  expect(items[0]).toContain("Связь: failed: socket closed 1006");
+  expect(items[0]).toContain("Лобби: error: timeout");
   fireEvent.click(screen.getByRole("button", { name: "Скопировать отчёт" }));
   await screen.findByText(/Отчёт скопирован/);
-  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("joined as id-1"));
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Лобби: online"));
 });
