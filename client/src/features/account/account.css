@@ -1,0 +1,38 @@
+.secondary {
+  min-height: 38px;
+  padding: 0 14px;
+  gap: 8px;
+  font-size: 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.lobby-login .secondary {
+  width: 100%;
+  margin-top: 12px;
+}
+.account-key {
+  display: block;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #161620;
+  font-family: Consolas, monospace;
+  font-size: 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.account-setting {
+  margin-block: 16px;
+}
+.account-setting h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.account-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}

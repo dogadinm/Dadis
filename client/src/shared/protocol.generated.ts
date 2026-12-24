@@ -17,3 +17,23 @@ export type LobbyCommand = { "type": "create", name: string, } | { "type": "dele
 export type LobbyEvent = { "type": "groups", groups: Array<Group>, } | { "type": "error", code: LobbyErrorCode, };
 
 export type LobbyErrorCode = "invalid_name" | "duplicate" | "limit" | "missing" | "invalid_message" | "rate_limited" | "server";
+
+export type Profile = { id: string, name: string, };
+
+export type SignedIn = { profile: Profile, 
+/**
+ * Opens the account on another computer. People can see and copy it.
+ */
+key: string, 
+/**
+ * Signs this computer in from now on. People never see it.
+ */
+device: string, };
+
+export type AccountName = { name: string, };
+
+export type AccountKey = { key: string, };
+
+export type AccountFailure = { code: AccountErrorCode, };
+
+export type AccountErrorCode = "invalid_name" | "name_taken" | "limit" | "invalid_key" | "invalid_code" | "signed_out" | "rate_limited" | "server";

@@ -23,10 +23,7 @@ pub fn allowed(header: &str, protocol: &str, key: &str) -> bool {
 
 /// The same check for an HTTP request: `Authorization: Bearer l1.<key>`.
 pub fn allowed_bearer(header: &str, key: &str) -> bool {
-    header
-        .strip_prefix("Bearer ")
-        .and_then(|token| token.strip_prefix(PREFIX))
-        .is_some_and(|code| same(code, key))
+    super::bearer(header, PREFIX).is_some_and(|code| same(code, key))
 }
 
 fn same(code: &str, key: &str) -> bool {

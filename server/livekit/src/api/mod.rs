@@ -1,4 +1,4 @@
-//! HTTP routes: the lobby and room tokens, independent of static file hosting.
+//! HTTP routes: accounts, the lobby and room tokens, independent of static file hosting.
 
 use std::sync::Arc;
 
@@ -9,28 +9,38 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use dadis_core::{
-    access::lobby_key,
-    limits::{NAME_LIMIT, field},
-};
-use dadis_protocol::lobby::PROTOCOL;
+use dadis_core::access::account_key;
+use dadis_protocol::{account::ErrorCode, lobby::PROTOCOL};
 use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 
 use crate::{
+    accounts::Accounts,
     config::{Config, Profile},
     lobby::Lobby,
     token,
 };
 
+mod account;
+
 struct App {
     config: Arc<Config>,
-    lobby: Option<Arc<Lobby>>,
+    /// Without them the server is open to everyone, which is only for development.
+    members: Option<Arc<Members>>,
+}
+
+/// What only friends with an account may use.
+struct Members {
+    lobby: Lobby,
+    accounts: Accounts,
 }
 
 pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
-    let lobby = match &config.lobby {
-        Some(settings) => Some(Arc::new(Lobby::open(settings)?)),
+    let members = match &config.lobby {
+        Some(settings) => Some(Arc::new(Members {
+            lobby: Lobby::open(settings)?,
+            accounts: Accounts::open(&settings.data_dir)?,
+        })),
         None => None,
     };
     // Restrict cross-origin reads to the packaged app and the local Vite dev server.
@@ -51,44 +61,49 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
         .allow_methods([Method::GET])
         .allow_headers([header::AUTHORIZATION])
         .allow_origin(origins);
-    Ok(Router::new()
+    let account_cors = cors
+        .clone()
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+    let app = Router::new()
         .route("/health", get(async || "ok"))
         .route("/api/token", get(get_token).layer(cors))
         .route("/v1/lobby", get(join_lobby))
-        .with_state(Arc::new(App { config, lobby })))
+        .with_state(Arc::new(App {
+            config,
+            members: members.clone(),
+        }));
+    Ok(match members {
+        Some(members) => app.merge(account::routes(members).layer(account_cors)),
+        None => app,
+    })
 }
 
-#[derive(Deserialize)]
-struct LobbyQuery {
-    name: String,
-}
-
-/// Open the shared list of groups. The protocol is the same as on Cloudflare.
+/// Open the shared list of groups. The messages are the same as on Cloudflare, but a device key
+/// takes the place of the lobby code.
 async fn join_lobby(
     State(app): State<Arc<App>>,
-    Query(q): Query<LobbyQuery>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    let Some(lobby) = &app.lobby else {
+    let Some(members) = &app.members else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if field(&q.name, NAME_LIMIT).is_none() {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    if !lobby_key::allowed(
-        text(&headers, header::SEC_WEBSOCKET_PROTOCOL),
-        PROTOCOL,
-        lobby.key(),
-    ) {
+    let protocols = text(&headers, header::SEC_WEBSOCKET_PROTOCOL);
+    let device = account_key::offered(protocols, PROTOCOL).map(str::to_owned);
+    let Some(device) = device.filter(|device| members.accounts.find(device).is_ok()) else {
         tracing::warn!("отказано во входе в лобби");
         return StatusCode::FORBIDDEN.into_response();
-    }
-    let lobby = Arc::clone(lobby);
+    };
+    let members = Arc::clone(members);
     upgrade
         .protocols([PROTOCOL])
         .max_message_size(4096)
-        .on_upgrade(async move |socket| lobby.serve(socket).await)
+        .on_upgrade(async move |socket| {
+            // A failure of the database is not a reason to throw everyone out.
+            let may_stay = || members.accounts.find(&device) != Err(ErrorCode::SignedOut);
+            members.lobby.serve(socket, may_stay).await;
+        })
 }
 
 fn text(headers: &HeaderMap, name: header::HeaderName) -> &str {
@@ -117,25 +132,33 @@ type ApiError = (StatusCode, String);
 
 /// Issue a LiveKit token for the requested room and display name.
 ///
-/// With a lobby, only its members may enter, and only the groups that exist.
+/// With accounts, only signed-in people may enter, under their own names, and only the groups
+/// that exist.
 async fn get_token(
     State(app): State<Arc<App>>,
     Query(q): Query<TokenQuery>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
     let config = &app.config;
-    if let Some(lobby) = &app.lobby {
-        if !lobby_key::allowed_bearer(text(&headers, header::AUTHORIZATION), lobby.key()) {
-            tracing::warn!("отказано в выдаче токена");
-            return Err((StatusCode::FORBIDDEN, "неверный код".to_string()));
-        }
-        if !lobby.contains(&q.room).await {
+    let mut person = None;
+    if let Some(members) = &app.members {
+        let device = account_key::bearer(text(&headers, header::AUTHORIZATION));
+        let found = device.map_or(Err(ErrorCode::SignedOut), |key| members.accounts.find(key));
+        person = Some(found.map_err(|code| match code {
+            ErrorCode::Server => internal_error(),
+            _ => {
+                tracing::warn!("отказано в выдаче токена");
+                (StatusCode::FORBIDDEN, "нужно войти".to_string())
+            }
+        })?);
+        if !members.lobby.contains(&q.room).await {
             return Err((StatusCode::NOT_FOUND, "нет такой группы".to_string()));
         }
     }
 
     let room = q.room.trim();
-    let name = q.name.trim();
+    let name = person.as_ref().map_or(q.name.trim(), |person| &person.name);
+    let id = person.as_ref().map_or(name, |person| &person.id);
 
     // Count Unicode characters so multibyte names use the same limits as ASCII names.
     if room.is_empty() || name.is_empty() {
@@ -146,12 +169,9 @@ async fn get_token(
     }
 
     // Keep signing errors in the server logs and return a generic message to the client.
-    let token = token::create_token(config, room, name).map_err(|err| {
+    let token = token::create_token(config, room, id, name).map_err(|err| {
         tracing::error!("не удалось создать токен: {err:#}");
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "внутренняя ошибка".to_string(),
-        )
+        internal_error()
     })?;
 
     tracing::info!("выдан токен LiveKit");
@@ -166,10 +186,17 @@ async fn get_token(
     ))
 }
 
+fn internal_error() -> ApiError {
+    let message = "внутренняя ошибка".to_string();
+    (StatusCode::INTERNAL_SERVER_ERROR, message)
+}
+
 fn bad_request(msg: &str) -> ApiError {
     (StatusCode::BAD_REQUEST, msg.to_string())
 }
 
+#[cfg(test)]
+mod account_tests;
 #[cfg(test)]
 mod lobby_tests;
 #[cfg(test)]

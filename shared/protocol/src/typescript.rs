@@ -1,7 +1,7 @@
 //! Keeps the TypeScript client in step with the Rust message types.
 use ts_rs::{Config, TS};
 
-use crate::{lobby, voice};
+use crate::{account, lobby, voice};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -26,6 +26,12 @@ fn generate() -> String {
         lobby::Command::decl(&config),
         lobby::Event::decl(&config),
         lobby::ErrorCode::decl(&config),
+        account::Profile::decl(&config),
+        account::SignedIn::decl(&config),
+        account::AccountName::decl(&config),
+        account::AccountKey::decl(&config),
+        account::AccountFailure::decl(&config),
+        account::ErrorCode::decl(&config),
     ] {
         out += &format!("\nexport {declaration}\n");
     }

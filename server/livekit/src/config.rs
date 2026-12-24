@@ -46,7 +46,7 @@ pub struct Config {
 pub struct LobbyConfig {
     /// The code built into Dadis.exe for friends.
     pub key: String,
-    /// Where the list of groups survives a restart.
+    /// Where groups and accounts survive a restart.
     pub data_dir: PathBuf,
 }
 
@@ -78,7 +78,7 @@ impl Config {
             web_dir: client_dir(&optional("WEB_DIR", default_dir), file.as_deref()),
             lobby: required("DADIS_LOBBY_KEY").ok().map(|key| LobbyConfig {
                 key,
-                data_dir: optional("DADIS_DATA_DIR", "data").into(),
+                data_dir: data_dir(),
             }),
         };
         config.validate()?;
@@ -135,6 +135,10 @@ impl Config {
         }
         Ok(())
     }
+}
+
+pub fn data_dir() -> PathBuf {
+    optional("DADIS_DATA_DIR", "data").into()
 }
 
 fn required(key: &str) -> anyhow::Result<String> {

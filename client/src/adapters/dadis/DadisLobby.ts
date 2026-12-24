@@ -20,8 +20,8 @@ export class DadisLobby implements Lobby {
 
   constructor(
     server: string,
-    // The code built into Dadis.exe for friends. It replaces the one that a user would enter.
-    private readonly pinnedCode?: string,
+    // Credentials that this computer already has. They replace the code that a user would enter.
+    private readonly knownToken?: () => string | undefined,
   ) {
     this.origin = normalizeServerUrl(server);
   }
@@ -43,7 +43,7 @@ export class DadisLobby implements Lobby {
     if (this.state.phase !== "offline") return;
     const user = name.trim();
     if (!isValidName(user)) return this.stop("invalid_name");
-    const token = lobbyToken(this.pinnedCode ?? code.trim());
+    const token = this.knownToken ? this.knownToken() : lobbyToken(code.trim());
     if (!token) return this.stop("invalid_code");
 
     this.#access = { url: socketUrl(this.origin, "/v1/lobby", { name: user }), token };

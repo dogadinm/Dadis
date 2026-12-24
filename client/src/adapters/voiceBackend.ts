@@ -1,3 +1,4 @@
+import type { Account } from "../features/account/Account";
 import type { Lobby } from "../features/lobby/Lobby";
 import { isLocalHost, normalizeServerUrl } from "../shared/serverUrl";
 import type { CreateVoiceEngine, RoomAccessProvider } from "../voice";
@@ -6,6 +7,8 @@ export interface VoiceBackend {
   // Shows the invitation field in the form for a room. A backend with a lobby has no such form,
   // so today only the tests turn it on.
   requiresInvitation: boolean;
+  // Without accounts people enter a name and the lobby code each time.
+  createAccount?(server: string): Account;
   createLobby?(server: string): Lobby;
   createAccess(server: string): RoomAccessProvider;
   createEngine: CreateVoiceEngine;

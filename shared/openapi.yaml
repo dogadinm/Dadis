@@ -8,8 +8,8 @@ paths:
       operationId: requestRoomToken
       summary: Получить токен для входа в комнату LiveKit
       description: |
-        Сервер с лобби (`DADIS_LOBBY_KEY`) требует код в заголовке `Authorization: Bearer l1.<код>`,
-        а в `room` принимает только ID существующей группы. Без лобби сервер для разработки
+        Сервер с лобби (`DADIS_LOBBY_KEY`) требует ключ компьютера в заголовке `Authorization: Bearer u1.<ключ>`,
+        в `room` принимает только ID существующей группы, а имя берёт из аккаунта. Без лобби сервер для разработки
         выдаёт токен для любой комнаты. Длина считается в кодовых точках Unicode после удаления пробельных символов по краям.
       parameters:
         - name: room
@@ -51,7 +51,7 @@ paths:
               schema:
                 type: string
         '403':
-          description: Нет верного кода лобби
+          description: Нет действующего ключа компьютера
           content:
             text/plain:
               schema:
@@ -68,3 +68,142 @@ paths:
             text/plain:
               schema:
                 type: string
+  /v1/account:
+    description: Аккаунты есть только на сервере с лобби (`DADIS_LOBBY_KEY`), см. docs/vps.md.
+    get:
+      operationId: showAccount
+      summary: Узнать, чей это компьютер
+      security: [{ deviceKey: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Profile' }
+        default: { $ref: '#/components/responses/AccountFailure' }
+    post:
+      operationId: createAccount
+      summary: Создать аккаунт и войти в него
+      security: [{ lobbyCode: [] }]
+      requestBody: { $ref: '#/components/requestBodies/AccountName' }
+      responses:
+        '200': { $ref: '#/components/responses/SignedIn' }
+        default: { $ref: '#/components/responses/AccountFailure' }
+    patch:
+      operationId: renameAccount
+      summary: Сменить имя
+      security: [{ deviceKey: [] }]
+      requestBody: { $ref: '#/components/requestBodies/AccountName' }
+      responses:
+        '200': { $ref: '#/components/responses/Profile' }
+        default: { $ref: '#/components/responses/AccountFailure' }
+  /v1/account/key:
+    post:
+      operationId: replaceAccountKey
+      summary: Заменить ключ для входа
+      description: Старый ключ перестаёт работать, остальные компьютеры выходят из аккаунта.
+      security: [{ deviceKey: [] }]
+      responses:
+        '200':
+          description: Новый ключ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountKey' }
+        default: { $ref: '#/components/responses/AccountFailure' }
+  /v1/session:
+    post:
+      operationId: signIn
+      summary: Войти в аккаунт на новом компьютере
+      security: [{ lobbyCode: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountKey' }
+      responses:
+        '200': { $ref: '#/components/responses/SignedIn' }
+        default: { $ref: '#/components/responses/AccountFailure' }
+    delete:
+      operationId: signOut
+      summary: Выйти из аккаунта на этом компьютере
+      security: [{ deviceKey: [] }]
+      responses:
+        '204':
+          description: Ключ компьютера больше не действует
+        default: { $ref: '#/components/responses/AccountFailure' }
+components:
+  securitySchemes:
+    lobbyCode:
+      type: http
+      scheme: bearer
+      description: Общий код лобби в виде `l1.<код>`
+    deviceKey:
+      type: http
+      scheme: bearer
+      description: Ключ компьютера в виде `u1.<ключ>`, выдаётся при создании аккаунта и при входе
+  requestBodies:
+    AccountName:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [name]
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 32
+                example: Вася
+  responses:
+    Profile:
+      description: Аккаунт
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Profile' }
+    SignedIn:
+      description: Аккаунт и ключи. Ответ нельзя кешировать
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [profile, key, device]
+            properties:
+              profile: { $ref: '#/components/schemas/Profile' }
+              key:
+                type: string
+                description: Ключ для входа, его видит человек
+                example: DADIS-XXXX-XXXX-XXXX-XXXX-XXXX
+              device:
+                type: string
+                description: Ключ этого компьютера без приставки `u1.`
+    AccountFailure:
+      description: |
+        Статус зависит от кода: 400 `invalid_name`, 401 `invalid_key` и `signed_out`, 403 `invalid_code`,
+        409 `name_taken` и `limit`, 429 `rate_limited`, 500 `server`.
+        Некорректный JSON возвращает текст со статусом 4xx.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code:
+                type: string
+                enum: [invalid_name, name_taken, limit, invalid_key, invalid_code, signed_out, rate_limited, server]
+  schemas:
+    Profile:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Не меняется вместе с именем
+        name:
+          type: string
+    AccountKey:
+      type: object
+      additionalProperties: false
+      required: [key]
+      properties:
+        key:
+          type: string
+          example: DADIS-XXXX-XXXX-XXXX-XXXX-XXXX

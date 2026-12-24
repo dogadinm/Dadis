@@ -12,8 +12,8 @@ interface LobbyViewProps {
   state: LobbySnapshot;
   session: VoiceSession;
   voice: VoiceSessionState;
-  // The app enters its pinned server with the embedded code, so there is no login form.
-  pinnedServer: boolean;
+  // The credentials are known in advance, so there is no login form.
+  autoConnect: boolean;
   name: string;
   onNameChange: (value: string) => void;
   startMic: boolean;
@@ -29,7 +29,7 @@ export function LobbyView({
   state,
   session,
   voice,
-  pinnedServer,
+  autoConnect,
   name,
   onNameChange,
   startMic,
@@ -52,11 +52,11 @@ export function LobbyView({
   const initialName = useRef(name);
 
   useEffect(() => {
-    if (pinnedServer) lobby.connect(initialName.current, "");
+    if (autoConnect) lobby.connect(initialName.current, "");
     return () => lobby.disconnect();
-  }, [lobby, pinnedServer]);
+  }, [lobby, autoConnect]);
 
-  if (!pinnedServer && (state.phase === "offline" || state.phase === "connecting")) {
+  if (!autoConnect && (state.phase === "offline" || state.phase === "connecting")) {
     return (
       <LobbyLogin
         name={name}
@@ -88,7 +88,7 @@ export function LobbyView({
         switching={pending || voice.busy}
         onSelect={enter}
         onHome={home}
-        onExit={pinnedServer ? undefined : exit}
+        onExit={autoConnect ? undefined : exit}
         onCreate={lobby.create}
         onDelete={lobby.remove}
       />

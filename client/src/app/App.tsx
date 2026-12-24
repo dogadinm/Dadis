@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Account } from "../features/account/Account";
+import { AccountEntry } from "../features/account/AccountEntry";
+import { accountMessages } from "../features/account/accountMessages";
+import { useAccount } from "../features/account/useAccount";
 import type { Diagnostics } from "../features/diagnostics/Diagnostics";
 import type { Lobby } from "../features/lobby/Lobby";
 import { LobbyView } from "../features/lobby/LobbyView";
@@ -12,11 +16,12 @@ import { voiceThreshold, type SettingsStore } from "../features/settings/Setting
 import type { TalkShortcut } from "../features/voice/TalkShortcut";
 import { useVoiceSession } from "../features/voice/useVoiceSession";
 import { isMicEnabled, type VoiceSession } from "../voice";
-import { loadSettings } from "./loadSettings";
+import { isGuestName, loadSettings } from "./loadSettings";
 import { errorMessage } from "./voiceMessages";
 
 interface AppProps {
   diagnostics?: Diagnostics;
+  createAccount?: (server: string) => Account | undefined;
   createLobby?: (server: string) => Lobby | undefined;
   // The default server is the only one, as in Dadis.exe for friends.
   pinnedServer?: boolean;
@@ -31,6 +36,7 @@ interface AppProps {
 export default function App({
   defaultServer,
   pinnedServer = false,
+  createAccount,
   createLobby,
   settingsStore,
   createSession,
@@ -42,11 +48,21 @@ export default function App({
   const [settings, setSettings] = useState(() =>
     loadSettings(settingsStore, devices, pinnedServer ? defaultServer : undefined),
   );
-  const { server, name, room, accent, audio } = settings;
+  const { server, room, accent, audio } = settings;
+  const { account, state: accountState } = useAccount(createAccount, server);
+  // The server decides on the name of an account. Otherwise it is only a local setting.
+  const name = accountState ? accountState.name : settings.name;
   const { lobby, state: lobbyState } = useLobby(createLobby, server);
   useEffect(() => {
+    if (account) return;
     if (pinnedServer || lobbyState?.phase === "online") settingsStore.saveName(name);
-  }, [lobbyState?.phase, name, settingsStore, pinnedServer]);
+  }, [account, lobbyState?.phase, name, settingsStore, pinnedServer]);
+
+  const lobbyLost = lobbyState?.phase === "offline" && !!lobbyState.error;
+  useEffect(() => {
+    // The lobby refuses a computer that was signed out elsewhere, but cannot tell the reason.
+    if (lobbyLost) account?.check();
+  }, [account, lobbyLost]);
 
   const needsInvitation = requiresInvitation?.(server) ?? false;
   const { mode, talkKey } = audio;
@@ -75,6 +91,10 @@ export default function App({
   async function changeSettings(change: SettingsChange) {
     const moving = change.server !== server;
     if (moving && (pinnedServer || (lobby && lobby.getSnapshot().phase !== "offline"))) return false;
+    if (account && change.nickname !== undefined && change.nickname !== name) {
+      const problem = await account.rename(change.nickname);
+      if (problem) return accountMessages[problem];
+    }
     // The server stays the same during a call, and the call must accept the new audio first.
     const inCall = session.getSnapshot().phase !== "disconnected";
     if (inCall && !(await applyAudioSettings(session, audio, change.audio))) return false;
@@ -130,6 +150,8 @@ export default function App({
     await join(target, call.name, micOn, invitation);
   }
 
+  const signedIn = accountState?.phase === "signed-in" && !accountState.fresh;
+  const hasName = account ? signedIn : pinnedServer || lobbyState?.phase === "online";
   const groupName = lobbyState?.groups.find((group) => group.id === call?.room)?.name;
   const panel = call && (
     <CallPanel
@@ -161,7 +183,8 @@ export default function App({
           server={server}
           defaultServer={defaultServer}
           pinnedServer={pinnedServer}
-          nickname={pinnedServer || lobbyState?.phase === "online" ? name : undefined}
+          nickname={hasName ? name : undefined}
+          account={signedIn ? account : undefined}
           inCall={!!call}
           accent={accent}
           audio={audio}
@@ -175,9 +198,17 @@ export default function App({
         />
       </header>
       <main>
-        {lobby && lobbyState ? (
-          <LobbyView
+        {account && accountState && !signedIn ? (
+          <AccountEntry
+            key={server}
+            account={account}
+            state={accountState}
+            initialName={isGuestName(settings.name) ? "" : settings.name}
             pinnedServer={pinnedServer}
+          />
+        ) : lobby && lobbyState ? (
+          <LobbyView
+            autoConnect={pinnedServer || !!account}
             key={server}
             lobby={lobby}
             state={lobbyState}

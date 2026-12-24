@@ -4,6 +4,7 @@ import type { Traffic } from "./traffic";
 const sources: Record<DiagnosticSource, string> = {
   call: "Звонок",
   lobby: "Лобби",
+  account: "Аккаунт",
   connection: "Связь",
 };
 

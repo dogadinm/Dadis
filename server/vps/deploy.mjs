@@ -1,5 +1,5 @@
 // Build Dadis for Linux on this computer, copy it to the server and start it.
-// Safe to repeat: the list of groups and the certificate stay on the server.
+// Safe to repeat: groups, accounts and the certificate stay on the server.
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
@@ -12,11 +12,13 @@ import {
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { readConfig } from "./config.mjs";
+import { sshOptions } from "./ssh.mjs";
+import { compilerEnv } from "./zig.mjs";
 
 const root = new URL("../../", import.meta.url);
 const target = "x86_64-unknown-linux-musl";
 
-export function buildServer() {
+export async function buildServer() {
   const options = { cwd: root, stdio: "inherit", windowsHide: true };
   execFileSync("rustup", ["target", "add", target], options);
   execFileSync(
@@ -35,6 +37,7 @@ export function buildServer() {
       // The linker that comes with Rust. A Linux toolchain is not needed.
       env: {
         ...process.env,
+        ...(await compilerEnv()),
         CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: "rust-lld",
       },
     },
@@ -91,15 +94,10 @@ async function healthy(host) {
 
 async function deploy() {
   const config = readConfig();
-  buildServer();
+  await buildServer();
   const folder = new URL("target/vps/", root);
   const server = `${config.VPS_USER}@${config.VPS_ADDRESS}`;
-  const options = [
-    "-i",
-    config.VPS_KEY,
-    "-o",
-    "StrictHostKeyChecking=accept-new",
-  ];
+  const options = sshOptions(config);
   const run = (program, args) =>
     execFileSync(program, [...options, ...args], { stdio: "inherit" });
   try {

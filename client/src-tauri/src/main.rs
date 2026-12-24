@@ -1,6 +1,8 @@
 //! The desktop shell: one window, the tray icon and what the page cannot do by itself.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod account_store;
 mod pinned_server;
 #[cfg(windows)]
 mod talk_key;
@@ -15,6 +17,9 @@ fn main() {
         pinned_server::worker_url,
         pinned_server::server_kind,
         pinned_server::lobby_key,
+        account_store::load_account,
+        account_store::save_account,
+        account_store::remove_account,
         talk_key::listen_talk_key,
         talk_key::stop_talk_key
     ]);

@@ -1,6 +1,7 @@
 // Exercise the production React client against a local server, with no external requests:
 // the Rust Worker, or the native server with LiveKit when started by vps-client.mjs.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { buildFriendsApp, withDesktop } from "./support/desktop.mjs";
 import { sound, volume, waitForRemoteMic } from "./support/media.mjs";
 import { startSocketProxy } from "./support/socket-proxy.mjs";
@@ -45,6 +46,9 @@ export async function testDadisClient(
   const room = "Друзья";
   const friendsBuild = process.argv.includes("--friends");
   const errors = [];
+  // Only the own server has accounts. Every page remembers the key that it has shown.
+  const accounts = kind === "vps";
+  const keys = new Map();
 
   async function client(name, desktop) {
     const page =
@@ -54,6 +58,32 @@ export async function testDadisClient(
       }));
     page.setDefaultTimeout(15000);
     page.on("pageerror", (error) => errors.push(error.message));
+    if (accounts) {
+      if (desktop && !friendsBuild) await page.evaluate(syntheticAudio);
+      if (!desktop) {
+        await page.addInitScript(syntheticAudio);
+        await page.goto(web.url);
+      }
+      const automatic = desktop && friendsBuild;
+      await createAccount(page, automatic ? "New" : name, automatic);
+      if (automatic) {
+        await page.click(".server-toggle");
+        await page.fill("#nickname", name);
+        await page.click("dialog[open] button[type=submit]");
+        await page.waitForSelector("dialog[open]", { state: "detached" });
+        // Windows remembers the account, and the server its new name.
+        await page.reload();
+        await page.waitForSelector("#new-group:enabled");
+      }
+      await page.waitForFunction(
+        (value) =>
+          document.querySelector(".lobby-identity strong")?.textContent ===
+          value,
+        name,
+      );
+      await assertSilent(page);
+      return page;
+    }
     if (desktop && friendsBuild) {
       await page.waitForSelector("#new-group:enabled");
       assert.equal(await page.locator("#lobby-login, #server-url").count(), 0);
@@ -88,6 +118,70 @@ export async function testDadisClient(
     await page.waitForSelector("#new-group");
     await assertSilent(page);
     return page;
+  }
+
+  async function screenshot(page, file) {
+    const folder = process.env.DADIS_TEST_SCREENSHOTS;
+    if (folder) await page.screenshot({ path: `${folder}/${file}.png` });
+  }
+
+  async function createAccount(page, name, automatic) {
+    await page.fill("#account-name", name);
+    await screenshot(page, "account");
+    assert.equal(await page.locator("#lobby-code").count(), automatic ? 0 : 1);
+    if (!automatic) await page.fill("#lobby-code", lobbyCode);
+    await page.click("#account-entry button[type=submit]");
+    const key = await page.textContent("#new-key .account-key");
+    assert.match(key, /^DADIS(-[2-9A-Z]{4}){5}$/);
+    keys.set(page, key);
+    await screenshot(page, "account-key");
+    await page.click("#new-key button[type=submit]");
+    await page.waitForSelector("#new-group:enabled");
+  }
+
+  async function signOut(page) {
+    await page.click(".server-toggle");
+    // The second click confirms.
+    for (let i = 0; i < 2; i++)
+      await page
+        .locator(".account-actions")
+        .getByRole("button", { name: "Выйти" })
+        .click();
+    await page.waitForSelector("#account-entry");
+  }
+
+  async function signIn(page, key) {
+    await page.click("#account-switch");
+    await page.fill("#account-key", key.toLowerCase());
+    await screenshot(page, "account-sign-in");
+    if (await page.locator("#lobby-code").count())
+      await page.fill("#lobby-code", lobbyCode);
+    await page.click("#account-entry button[type=submit]");
+  }
+
+  // The old key must stop working, and the new one must open the same account.
+  async function checkKeys(page, name) {
+    await page.click(".server-toggle");
+    for (let i = 0; i < 2; i++)
+      await page
+        .locator(".account-actions")
+        .getByRole("button", { name: "Заменить" })
+        .click();
+    const old = keys.get(page);
+    await page.waitForFunction((old) => {
+      const shown = document.querySelector("dialog .account-key").textContent;
+      return shown.startsWith("DADIS-") && shown !== old;
+    }, old);
+    keys.set(page, await page.textContent("dialog .account-key"));
+    await screenshot(page, "account-settings");
+    await page.click("dialog[open] .close");
+    await signOut(page);
+    await signIn(page, old);
+    await page.waitForSelector("#account-entry .error");
+    await page.click("#account-switch");
+    await signIn(page, keys.get(page));
+    await page.waitForSelector("#new-group:enabled");
+    assert.equal(await page.textContent(".lobby-identity strong"), name);
   }
 
   async function assertSilent(page) {
@@ -209,6 +303,10 @@ export async function testDadisClient(
     await b.click("#mic-btn");
     await sound(a);
     const c = await client("Charlie");
+    if (accounts) {
+      await checkKeys(c, "Charlie");
+      await c.evaluate(() => (window.signals = window.signals.slice(-1)));
+    }
     await join(c);
     await Promise.all(
       [a, b, c].map((page) =>
@@ -277,19 +375,24 @@ export async function testDadisClient(
     for (const page of [a, b, c]) {
       await group(page).waitFor({ state: "detached" });
       await silentAgain(page);
-      const automatic = friendsBuild && page === desktop;
-      if (!automatic) {
+      const automatic = !accounts && friendsBuild && page === desktop;
+      if (accounts) {
+        await signOut(page);
+      } else if (!automatic) {
         await page.click("#exit-lobby");
         await page.waitForSelector("#lobby-login");
         assert.equal(await page.inputValue("#lobby-code"), "");
       }
       assert.equal(
         await page.evaluate(
-          (code) =>
-            JSON.stringify(localStorage).includes(code) ||
-            JSON.stringify(sessionStorage).includes(code) ||
-            window.signals.some((ws) => ws.url.includes(code)),
-          lobbyCode,
+          (codes) =>
+            codes.some(
+              (code) =>
+                JSON.stringify(localStorage).includes(code) ||
+                JSON.stringify(sessionStorage).includes(code) ||
+                window.signals.some((ws) => ws.url.includes(code)),
+            ),
+          [lobbyCode, ...keys.values()],
         ),
         false,
       );
@@ -320,6 +423,9 @@ export async function testDadisClient(
       await run();
     }
   } finally {
+    // After a failure the entry of the tested app would stay in the Credential Manager.
+    if (accounts && process.platform === "win32")
+      spawnSync("cmdkey", [`/delete:Dadis:${proxy.origin}`]);
     proxy.close();
     web?.close();
   }

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Accent } from "./SettingsStore";
 
 interface GeneralPanelProps {
@@ -7,6 +8,8 @@ interface GeneralPanelProps {
   accent: Accent;
   inCall?: boolean;
   locked: boolean;
+  // Settings of the account, on servers that have accounts.
+  account?: ReactNode;
   onNicknameChange: (value: string) => void;
   onAddressChange: (value: string) => void;
   onAccentChange: (value: Accent) => void;
@@ -20,6 +23,7 @@ export function GeneralPanel({
   accent,
   inCall,
   locked,
+  account,
   onNicknameChange,
   onAddressChange,
   onAccentChange,
@@ -40,6 +44,7 @@ export function GeneralPanel({
           {inCall && <p className="help">Друзья увидят новый ник при следующем входе в группу.</p>}
         </div>
       )}
+      {account}
       {address !== undefined && (
         <>
           <label htmlFor="server-url">Адрес сервера</label>

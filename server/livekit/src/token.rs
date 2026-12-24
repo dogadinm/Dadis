@@ -35,14 +35,20 @@ struct Claims {
     video: VideoGrant,
 }
 
-/// Issue a token for `display_name` to join `room`.
-pub fn create_token(config: &Config, room: &str, display_name: &str) -> anyhow::Result<String> {
+/// Issue a token for `display_name` to join `room`. `person` is the ID of the account, or the
+/// name when there are no accounts.
+pub fn create_token(
+    config: &Config,
+    room: &str,
+    person: &str,
+    display_name: &str,
+) -> anyhow::Result<String> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
 
     // LiveKit disconnects the previous participant when an identity is reused.
-    // Add a random suffix so participants can share a display name.
+    // Add a random suffix, so one person can use two computers and names may repeat.
     let suffix = Uuid::new_v4().simple().to_string();
-    let identity = format!("{display_name}#{}", &suffix[..6]);
+    let identity = format!("{person}#{}", &suffix[..6]);
 
     let claims = Claims {
         iss: config.api_key.clone(),

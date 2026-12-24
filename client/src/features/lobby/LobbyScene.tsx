@@ -39,7 +39,7 @@ export function LobbyScene({
   onCancel,
   onRetry,
 }: LobbySceneProps) {
-  // Only the pinned build stays here after a failure. Others return to the login form.
+  // Without a login form the user stays here after a failure and can only try again.
   const failure = state.phase === "offline" ? state.error : null;
   return (
     <>

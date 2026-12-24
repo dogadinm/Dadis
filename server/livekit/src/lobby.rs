@@ -1,10 +1,6 @@
 //! The shared list of groups in memory, with a copy on disk. The rules are in `dadis_core::lobby`.
 //! The server for Cloudflare does the same with a Durable Object.
-use std::{
-    fs, io,
-    path::PathBuf,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{fs, io, path::PathBuf, time::Duration};
 
 use anyhow::Context;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
@@ -13,7 +9,7 @@ use dadis_protocol::lobby::{Command, ErrorCode, Event, parse};
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
-use crate::config::LobbyConfig;
+use crate::{config::LobbyConfig, now_ms};
 
 /// Clients ping every 25 seconds. A lost network does not close the connection by itself.
 const SILENCE_LIMIT: Duration = Duration::from_secs(150);
@@ -51,8 +47,8 @@ impl Lobby {
         self.groups.lock().await.contains(id)
     }
 
-    /// Keep one client informed until it leaves or stops answering.
-    pub async fn serve(&self, mut socket: WebSocket) {
+    /// Keep one client informed until it leaves, stops answering or loses its access.
+    pub async fn serve(&self, mut socket: WebSocket, may_stay: impl Fn() -> bool) {
         let mut list = self.list.subscribe();
         list.mark_changed();
         let mut visitor = Visitor::default();
@@ -68,9 +64,11 @@ impl Lobby {
                     Ok(Some(Ok(received))) => {
                         if !visitor.allow_message(now_ms()) {
                             let _ = socket.send(error(ErrorCode::RateLimited).into()).await;
-                            let frame = CloseFrame { code: 1008, reason: "rate_limited".into() };
-                            let _ = socket.send(Message::Close(Some(frame))).await;
-                            return;
+                            return close(socket, "rate_limited").await;
+                        }
+                        // Clients ping regularly, so this also ends idle connections.
+                        if !may_stay() {
+                            return close(socket, "signed_out").await;
                         }
                         self.answer(received).await
                     }
@@ -123,6 +121,14 @@ impl Lobby {
     }
 }
 
+async fn close(mut socket: WebSocket, reason: &'static str) {
+    let frame = CloseFrame {
+        code: 1008,
+        reason: reason.into(),
+    };
+    let _ = socket.send(Message::Close(Some(frame))).await;
+}
+
 fn message(groups: &Groups) -> String {
     encode(&Event::Groups {
         groups: groups.list().to_vec(),
@@ -135,10 +141,4 @@ fn error(code: ErrorCode) -> String {
 
 fn encode(event: &Event) -> String {
     serde_json::to_string(event).expect("lobby events contain only text")
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |time| time.as_millis() as u64)
 }

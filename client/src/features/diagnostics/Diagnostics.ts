@@ -1,11 +1,12 @@
 import type { VoiceError, VoiceSession } from "../../voice";
+import type { Account } from "../account/Account";
 import type { Lobby } from "../lobby/Lobby";
 import { noTraffic, TrafficMeter, type Traffic } from "./traffic";
 
 const sampleMs = 5_000;
 const eventLimit = 100;
 
-export type DiagnosticSource = "call" | "lobby" | "connection";
+export type DiagnosticSource = "call" | "lobby" | "account" | "connection";
 
 export interface DiagnosticEvent {
   readonly id: number;
@@ -79,6 +80,21 @@ export class Diagnostics implements ConnectionMonitor {
       if (next.error !== error) {
         error = next.error;
         if (error) this.record("lobby", "error: " + error);
+      }
+    });
+  }
+
+  watchAccount(account: Account) {
+    let { phase, error } = account.getSnapshot();
+    account.subscribe(() => {
+      const next = account.getSnapshot();
+      if (next.phase !== phase) {
+        phase = next.phase;
+        this.record("account", phase);
+      }
+      if (next.error !== error) {
+        error = next.error;
+        if (error) this.record("account", "error: " + error);
       }
     });
   }

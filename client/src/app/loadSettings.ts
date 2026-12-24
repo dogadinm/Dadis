@@ -6,6 +6,11 @@ function guestName() {
   return `Гость ${1000 + Math.floor(Math.random() * 9000)}`;
 }
 
+// A generated name is not worth suggesting for an account.
+export function isGuestName(name: string) {
+  return /^Гость \d{4}$/.test(name);
+}
+
 // Saved settings adjusted to this build and to what the system can do.
 export function loadSettings(
   store: SettingsStore,

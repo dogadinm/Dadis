@@ -38,7 +38,7 @@ function fakeLobby(initial: Partial<LobbySnapshot>) {
   return { lobby, update };
 }
 
-function setup(initial: Partial<LobbySnapshot> = {}, pinnedServer = true) {
+function setup(initial: Partial<LobbySnapshot> = {}, autoConnect = true) {
   const { lobby, update } = fakeLobby(initial);
   const request = vi.fn<RoomAccessProvider["request"]>(async (room, name) => ({
     room,
@@ -84,7 +84,7 @@ function setup(initial: Partial<LobbySnapshot> = {}, pinnedServer = true) {
         state={state}
         session={session}
         voice={voice}
-        pinnedServer={pinnedServer}
+        autoConnect={autoConnect}
         name={name}
         onNameChange={setName}
         startMic={startMic}
@@ -190,7 +190,7 @@ it("keeps the call while the lobby reconnects and ends it when the lobby is lost
   expect(screen.getByText("Лобби недоступно")).toBeTruthy();
 });
 
-it("asks for a code when the server is not pinned and leaves the call on exit", async () => {
+it("asks for a code when it is not known in advance and leaves the call on exit", async () => {
   const { lobby, update, leave, session } = setup({ phase: "offline", groups: [] }, false);
   expect(lobby.connect).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Ваше имя"), { target: { value: " Миша " } });

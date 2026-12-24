@@ -3,6 +3,8 @@ import { Activity, AudioLines, SlidersHorizontal, Settings } from "lucide-react"
 import { DialogHeading } from "../../shared/DialogHeading";
 import { normalizeServerUrl, ServerUrlError, type ServerUrlErrorKind } from "../../shared/serverUrl";
 import { isValidNickname, NAME_LIMIT } from "../../shared/validation";
+import type { Account } from "../account/Account";
+import { AccountKey } from "../account/AccountKey";
 import type { Diagnostics } from "../diagnostics/Diagnostics";
 import { DiagnosticsPanel } from "../diagnostics/DiagnosticsPanel";
 import type { AudioDevices } from "./AudioDevices";
@@ -32,7 +34,10 @@ interface SettingsDialogProps {
   globalKey: boolean;
   micOn: boolean;
   disabled: boolean;
-  onSave: (change: SettingsChange) => Promise<boolean>;
+  // Only after signing in, on servers that have accounts.
+  account?: Account;
+  // Returns true, or a message when it can explain the failure better than this dialog.
+  onSave: (change: SettingsChange) => Promise<boolean | string>;
 }
 
 const addressErrors: Record<ServerUrlErrorKind, string> = {
@@ -56,6 +61,7 @@ export function SettingsDialog({
   globalKey,
   micOn,
   disabled,
+  account,
   onSave,
 }: SettingsDialogProps) {
   const modal = useRef<HTMLDialogElement>(null);
@@ -69,8 +75,11 @@ export function SettingsDialog({
   const sound = tab === "audio";
   const [saving, setSaving] = useState(false);
   const [previewId, setPreviewId] = useState(0);
+  // Hides a key that was shown when the dialog was open the last time.
+  const [openings, setOpenings] = useState(0);
 
   function open() {
+    setOpenings((count) => count + 1);
     setTab("general");
     setDraft(audio);
     setAddress(server);
@@ -109,10 +118,14 @@ export function SettingsDialog({
         setError(`Введите никнейм длиной от 1 до ${NAME_LIMIT} символов.`);
         return;
       }
-      if (await onSave(change)) {
+      const result = await onSave(change);
+      if (result === true) {
         modal.current?.close();
       } else {
-        setError("Не удалось применить настройки звука. Проверьте устройства и подключение к комнате.");
+        setError(
+          result ||
+            "Не удалось применить настройки звука. Проверьте устройства и подключение к комнате.",
+        );
       }
     } catch (reason) {
       if (reason instanceof ServerUrlError) setTab("general");
@@ -192,6 +205,16 @@ export function SettingsDialog({
               accent={color}
               inCall={inCall}
               locked={locked}
+              account={
+                account && (
+                  <AccountKey
+                    key={openings}
+                    account={account}
+                    inCall={!!inCall}
+                    onSignOut={() => modal.current?.close()}
+                  />
+                )
+              }
               onNicknameChange={(value) => {
                 setError("");
                 setUser(value);

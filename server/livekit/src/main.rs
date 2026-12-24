@@ -1,11 +1,16 @@
-//! Dadis with LiveKit: signs room tokens and keeps the shared lobby. It can also serve the web
+//! Dadis with LiveKit: signs room tokens, keeps the shared lobby and the accounts. It can also serve the web
 //! client. The same program runs on the computer of a developer and on a rented server.
+mod accounts;
+mod admin;
 mod api;
 mod config;
 mod lobby;
 mod token;
 
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use tower_http::services::ServeDir;
 
@@ -14,6 +19,10 @@ use crate::config::Config;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
+
+    if let Some(command) = std::env::args().nth(1) {
+        return admin::run(&command, &config::data_dir());
+    }
 
     let config = Arc::new(Config::from_env()?);
     let mut app = api::routes(Arc::clone(&config))?;
@@ -26,4 +35,10 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("Сервер запущен: http://{}", listener.local_addr()?);
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis() as u64)
 }

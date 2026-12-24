@@ -77,15 +77,15 @@ it("admits only after a group list and keeps credentials out of the URL and all 
   expect(changed).toHaveBeenCalledTimes(2);
 });
 
-it("uses the built-in lobby credential without prompting or accepting a replacement", () => {
-  lobby = new DadisLobby(origin, code);
+it("uses the credential it already has without prompting or accepting a replacement", () => {
+  lobby = new DadisLobby(origin, () => "u1.device-key");
   lobby.connect("Гость 1234", "");
-  expect(sockets[0].protocols).toEqual(["dadis.lobby.v1", "l1." + code]);
+  expect(sockets[0].protocols).toEqual(["dadis.lobby.v1", "u1.device-key"]);
   lobby.disconnect();
   lobby.connect("Гость 1234", "different-code_12345");
   expect(sockets[1].protocols).toEqual(sockets[0].protocols);
   lobby.disconnect();
-  lobby = new DadisLobby(origin, "");
+  lobby = new DadisLobby(origin, () => undefined);
   lobby.connect("Гость 1234", code);
   expect(lobby.getSnapshot().error).toBe("invalid_code");
   expect(sockets).toHaveLength(2);
