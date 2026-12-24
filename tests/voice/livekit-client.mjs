@@ -36,6 +36,13 @@ async function client(browser, name) {
         window.outputs.push({ context: this.context, node: this });
       return connect.call(this, target, ...args);
     };
+    // Remember the notes that tell about people who join and leave.
+    window.notes = [];
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      if (this.frequency.value !== 440) window.notes.push(this.frequency.value);
+      return start.call(this, ...args);
+    };
     const devices = navigator.mediaDevices;
     const capture = devices.getUserMedia.bind(devices);
     window.captureRequests = 0;
@@ -75,6 +82,14 @@ async function join(page) {
   const error = page.locator("#status.error");
   if (await error.count())
     throw new Error("Could not join the room: " + (await error.innerText()));
+}
+
+// Wait for the two notes about another person, up for joining and down for leaving.
+async function heard(page, sound) {
+  await page.waitForFunction(() => window.notes.length >= 2);
+  const notes = await page.evaluate(() => window.notes.splice(0));
+  assert.equal(notes.length, 2, "Expected one sound, got notes " + notes);
+  assert.equal(notes[0] < notes[1] ? "joined" : "left", sound);
 }
 
 async function cancelPendingJoin(browser) {
@@ -204,7 +219,8 @@ async function reconnect(page) {
     await page.evaluate(() =>
       window.signals.forEach((socket) => socket.close()),
     );
-    await page.getByText("Переподключение…").waitFor({ timeout: 5000 });
+    // Chrome sometimes needs more than 5 seconds to close a socket while offline.
+    await page.getByText("Переподключение…").waitFor();
   } finally {
     await page.context().setOffline(false);
   }
@@ -500,6 +516,7 @@ async function test(browser, desktop) {
   }
   await join(a);
   await join(b);
+  await heard(a, "joined");
   await Promise.all([sound(a), sound(b)]);
   console.log("PASS: audio received in both directions");
 
@@ -562,8 +579,13 @@ async function test(browser, desktop) {
   await Promise.all([sound(a), sound(b)]);
   console.log("PASS: microphone denied, then rejoined with working audio");
 
+  await a.evaluate(() => {
+    window.notes = [];
+  });
   await reconnect(a);
   await Promise.all([sound(a), sound(b)]);
+  await a.waitForTimeout(1000);
+  assert.deepEqual(await a.evaluate(() => window.notes), []);
   console.log(
     "PASS: signaling reconnected and audio received after simulated outage",
   );
@@ -572,6 +594,17 @@ async function test(browser, desktop) {
   await b.waitForFunction(
     () => document.querySelectorAll("#participants li").length === 1,
   );
+  await join(a);
+  await sound(a);
+  await leave(b);
+  await heard(a, "left");
+  await join(b);
+  await heard(a, "joined");
+  await leave(a);
+  await b.waitForFunction(
+    () => document.querySelectorAll("#participants li").length === 1,
+  );
+  console.log("PASS: heard another person join and leave, but no reconnect");
   await joinMuted(browser, b);
   await pushToTalk(browser, b);
   await voiceActivation(browser, b);

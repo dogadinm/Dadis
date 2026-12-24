@@ -14,9 +14,11 @@ import { DesktopTalkShortcut } from "./adapters/platform/DesktopTalkShortcut";
 import { DesktopUpdate } from "./adapters/platform/DesktopUpdate";
 import { LocalSettingsStore } from "./adapters/platform/LocalSettingsStore";
 import { loadPinnedServer } from "./adapters/platform/pinnedServer";
+import { playCallSound } from "./adapters/platform/playCallSound";
 import { voiceBackendSelector } from "./adapters/voiceBackend";
 import App from "./app/App";
 import { Diagnostics } from "./features/diagnostics/Diagnostics";
+import { CallSounds } from "./features/voice/CallSounds";
 import { DadisTransport } from "./features/voice/engine/dadis/DadisTransport";
 import { LiveKitEngine } from "./features/voice/engine/livekit/LiveKitEngine";
 import { RtcVoiceEngine } from "./features/voice/engine/rtc/RtcVoiceEngine";
@@ -45,6 +47,9 @@ const shortcut =
 const pinned = await loadPinnedServer();
 const defaultServer = pinned?.url ?? defaultServerUrl();
 const settingsStore = new LocalSettingsStore(defaultServer);
+const callSounds = new CallSounds((sound) => {
+  void playCallSound(sound, settingsStore.load().audio.outputId);
+});
 const accountStore = createAccountStore();
 const accounts = new Map<string, DadisAccount>();
 
@@ -126,6 +131,7 @@ function createSession(server: string) {
   const { createAccess, createEngine } = selectBackend(server);
   const session = new VoiceSession({ access: createAccess(server), createEngine });
   diagnostics.watchSession(session);
+  callSounds.watch(session);
   return session;
 }
 

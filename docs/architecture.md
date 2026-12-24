@@ -76,6 +76,7 @@ scripts/                локальный запуск и сборки
 | Изменить форму входа и панель звонка | [features/rooms](../client/src/features/rooms/) |
 | Изменить отображение участников и кнопок | [features/voice/components](../client/src/features/voice/components/) |
 | Изменить окно настроек | [features/settings](../client/src/features/settings/) |
+| Изменить звуки входа и выхода друзей | [CallSounds.ts](../client/src/features/voice/CallSounds.ts) решает, когда играть, [playCallSound.ts](../client/src/adapters/platform/playCallSound.ts) задаёт сами ноты |
 | Изменить порядок входа, выхода и управления звуком | [VoiceSession.ts](../client/src/voice/VoiceSession.ts) |
 | Подписать React на состояние звонка | [useVoiceSession.ts](../client/src/features/voice/useVoiceSession.ts) |
 | Изменить обмен с облачным сервером | [DadisLobby](../client/src/adapters/dadis/DadisLobby.ts) для лобби, [DadisTransport](../client/src/features/voice/engine/dadis/DadisTransport.ts) для звонка |
@@ -209,6 +210,8 @@ scripts/                локальный запуск и сборки
 [RoomScene](../client/src/features/rooms/RoomScene.tsx) показывает пейзаж и панель управления на экране входа и во время звонка. До подключения отображаются только данные из формы. [CallPanel](../client/src/features/rooms/CallPanel.tsx) получает участников и состояние звука из `VoiceSession`. Аватары подбираются локально. Громкость каждого человека меняется от 0 до 200%. [LocalSettingsStore](../client/src/adapters/platform/LocalSettingsStore.ts) хранит её на этом компьютере в `dadis-volumes` по постоянному ID из [аккаунта](#аккаунты), поэтому она сохраняется после перезапуска и смены имени. На локальном сервере без аккаунтов вместо ID служит имя. В движке Cloudflare громкость действует только до конца звонка.
 
 До 100% громкость задаёт обычный элемент `audio`. Выше [VolumeBoost](../client/src/features/voice/engine/playback/VolumeBoost.ts) проводит звук этого человека через усилитель Web Audio с ограничителем пиков. Если усилитель не запустился, человека слышно на 100%.
+
+Когда другой человек входит в группу или выходит из неё, [CallSounds](../client/src/features/voice/CallSounds.ts) сравнивает список участников с прежним и играет две ноты: вверх при входе, вниз при выходе. Звук идёт на устройство из настроек. Уход подтверждается через полсекунды, потому что при переподключении LiveKit ненадолго убирает всех из списка. При собственном входе и выходе и при выключенном звуке сигналов нет.
 
 Окна настроек, громкости и перехода открываются поверх звонка. Цвет интерфейса хранится в `dadis-accent`. Адрес API можно изменить только в отключённом состоянии. При подтверждении перехода `App` дожидается `leave()`, затем вызывает `join` для новой комнаты с текущим состоянием микрофона. Если вход не удался, остаётся форма для повторной попытки. В хранилище по-прежнему записана последняя успешно открытая комната.
 
