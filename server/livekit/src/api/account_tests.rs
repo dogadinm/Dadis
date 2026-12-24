@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 use tower::ServiceExt;
 
-use super::lobby_tests::{KEY, call, connect, device, next, register, send, server};
+use super::lobby_tests::{KEY, call, connect, device, next, register, server, with_group};
 
 fn failure(code: &str) -> Value {
     json!({ "code": code })
@@ -149,21 +149,16 @@ async fn a_signed_out_computer_loses_access_at_once() {
 #[tokio::test]
 async fn friends_see_the_name_of_the_account_in_a_call() {
     let server = server().await;
-    let person = register(&server.router, "Вася").await;
-    let codes = format!("dadis.lobby.v1, {}", device(&person));
-    let mut socket = connect(&server, &codes).await.unwrap();
-    next(&mut socket).await;
-    send(&mut socket, json!({"type": "create", "name": "da"})).await;
-    let list = next(&mut socket).await;
-    let group = list["groups"][0]["id"].as_str().unwrap();
+    let (group, code) = with_group(&server, "Вася").await;
 
     // Whatever name the request contains, it cannot pretend to be someone else.
     let path = format!("GET /api/token?room={group}&name=Admin");
-    let (_, access) = call(&server.router, &path, &device(&person), Value::Null).await;
+    let (_, access) = call(&server.router, &path, &code, Value::Null).await;
     let payload = access["token"].as_str().unwrap().split('.').nth(1).unwrap();
     let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
     assert_eq!(claims["name"], "Вася");
-    let id = person["profile"]["id"].as_str().unwrap();
+    let (_, person) = call(&server.router, "GET /v1/account", &code, Value::Null).await;
+    let id = person["id"].as_str().unwrap();
     assert!(
         claims["sub"]
             .as_str()

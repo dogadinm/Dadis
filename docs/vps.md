@@ -116,8 +116,8 @@ sudo journalctl -u dadis -u livekit -u caddy -n 50
 ## Проверить на своём компьютере
 
 ```powershell
-npm.cmd --prefix tests/voice run vps
-npm.cmd --prefix tests/voice run vps -- --friends
+npm.cmd --prefix tests/voice run lobby
+npm.cmd --prefix tests/voice run lobby -- --desktop
 ```
 
-Тест запускает сервер и LiveKit локально, открывает три клиента и проверяет аккаунты, группы, звук и выход. С `--friends` один из них — собранный Dadis.exe. Арендованный сервер не используется.
+Тест запускает сервер и LiveKit локально, открывает три клиента и проверяет аккаунты, группы, звук и выход. С `--desktop` один из них — собранный Dadis.exe. Арендованный сервер не используется.

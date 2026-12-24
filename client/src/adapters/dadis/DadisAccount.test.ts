@@ -49,7 +49,7 @@ afterEach(() => {
 it("creates an account from a name and remembers it on this computer", async () => {
   await opened();
   answer(200, { profile, key, device: "device-key" });
-  account.create(" Вася ", "");
+  account.create(" Вася ");
   await phase("signed-in");
   expect(sent()).toEqual({
     method: "POST",
@@ -74,12 +74,12 @@ it("creates an account from a name and remembers it on this computer", async () 
 it("enters an existing account with its key", async () => {
   await opened();
   answer(401, { code: "invalid_key" });
-  account.signIn("wrong", "");
+  account.signIn("wrong");
   await vi.waitFor(() => expect(account.getSnapshot().error).toBe("invalid_key"));
   expect(account.getSnapshot().phase).toBe("signed-out");
 
   answer(200, { profile, key, device: "second" });
-  account.signIn(` ${key} `, "");
+  account.signIn(` ${key} `);
   await phase("signed-in");
   expect(sent()).toMatchObject({ path: "/v1/session", body: { key } });
   expect(account.getSnapshot()).toMatchObject({ name: "Вася", fresh: false });
@@ -146,19 +146,22 @@ it("warns when Windows could not save a new account", async () => {
   await opened();
   store.save.mockRejectedValue(new Error("denied"));
   answer(200, { profile, key, device: "device-key" });
-  account.create("Вася", "");
+  account.create("Вася");
   await phase("signed-in");
   expect(account.getSnapshot().error).toBe("storage");
 });
 
 it("refuses bad input and unexpected answers", async () => {
-  account = new DadisAccount(origin, store);
+  account = new DadisAccount(origin, store, "short");
   await opened();
-  account.create("Вася", "short");
+  account.create("Вася");
   expect(account.getSnapshot().error).toBe("invalid_code");
-  account.create(" ", code);
+  account.create(" ");
   expect(account.getSnapshot().error).toBe("invalid_name");
   expect(request).not.toHaveBeenCalled();
+
+  account = new DadisAccount(origin, store, code);
+  await opened();
   for (const [status, body, error] of [
     [200, { profile: { id: "1" }, key, device: "x" }, "server"],
     [200, null, "server"],
@@ -166,7 +169,7 @@ it("refuses bad input and unexpected answers", async () => {
     [409, { code: "limit" }, "limit"],
   ] as const) {
     answer(status, body);
-    account.create("Вася", code);
+    account.create("Вася");
     await phase("signed-out");
     expect(account.getSnapshot().error).toBe(error);
   }
@@ -176,7 +179,7 @@ it("ignores an answer that arrives after closing", async () => {
   await opened();
   let respond!: (response: Response) => void;
   request.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
-  account.create("Вася", "");
+  account.create("Вася");
   account.close();
   respond(Response.json({ profile, key, device: "x" }));
   await new Promise((resolve) => setTimeout(resolve));

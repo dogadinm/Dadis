@@ -1,5 +1,5 @@
 // Exercise the packaged Windows app with an isolated, temporary WebView2 profile.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -29,52 +29,8 @@ async function connect(app, profile) {
   throw new Error("WebView2 did not publish its test endpoint");
 }
 
-// Check that the app keeps the selected server, then select the tested one.
-async function selectServer(page, origin) {
-  page.setDefaultTimeout(15000);
-  await page.waitForSelector("#name");
-  if (!(await page.evaluate(() => window.isTauri && window.isSecureContext))) {
-    throw new Error("Expected the packaged Dadis webview");
-  }
-  await page.click(".server-toggle");
-  // A fresh profile already points to the local API, so persist a different origin.
-  const alternate = new URL(await page.inputValue("#server-url"));
-  alternate.port = alternate.port === "3001" ? "3002" : "3001";
-  await page.fill("#server-url", "http://outside.test");
-  await page.click("dialog button[type=submit]");
-  await page.waitForSelector("dialog .error");
-  await page.fill("#server-url", alternate.origin);
-  await page.click("dialog button[type=submit]");
-  await page.waitForSelector("dialog", { state: "hidden" });
-  await page.reload();
-  await page.click(".server-toggle");
-  if ((await page.inputValue("#server-url")) !== alternate.origin) {
-    throw new Error("Desktop API selection was not saved");
-  }
-  await page.fill("#server-url", origin);
-  await page.click("dialog button[type=submit]");
-  await page.waitForSelector("dialog", { state: "hidden" });
-
-  // Never open a physical microphone. Send a tone through the real WebRTC session.
-  await page.evaluate(() => {
-    const context = new AudioContext();
-    navigator.mediaDevices.getUserMedia = async () => {
-      await context.resume();
-      const tone = context.createOscillator();
-      tone.frequency.value = 485;
-      const gain = context.createGain();
-      gain.gain.value = 0.18;
-      const output = context.createMediaStreamDestination();
-      tone.connect(gain).connect(output);
-      tone.start();
-      output.stream.oninactive = () => tone.stop();
-      return output.stream;
-    };
-  });
-}
-
 // Dadis.exe with its server and lobby code embedded, as it is sent to friends.
-export function buildFriendsApp(origin, lobbyCode) {
+function buildApp(origin, lobbyCode) {
   execFileSync(
     process.execPath,
     ["node_modules/@tauri-apps/cli/tauri.js", "build", "--no-bundle"],
@@ -82,7 +38,6 @@ export function buildFriendsApp(origin, lobbyCode) {
       cwd: path.join(root, "client"),
       env: {
         ...process.env,
-        VITE_DADIS_VOICE_BACKEND: "auto",
         VITE_DADIS_SERVER_URL: origin,
         DADIS_DESKTOP_LOBBY_KEY: lobbyCode,
       },
@@ -92,8 +47,8 @@ export function buildFriendsApp(origin, lobbyCode) {
   );
 }
 
-export async function withDesktop(origin, test, prepare = selectServer) {
-  if (!existsSync(executable)) throw new Error("Build Dadis.exe first");
+export async function withDesktop(origin, lobbyCode, test) {
+  buildApp(origin, lobbyCode);
   const profile = mkdtempSync(path.join(target, "voice-test-"));
   const app = spawn(executable, [], {
     windowsHide: true,
@@ -120,8 +75,8 @@ export async function withDesktop(origin, test, prepare = selectServer) {
       (await context.waitForEvent("page", { timeout: 15000 }));
     // The window opens on about:blank. Reloading it there would cancel the app itself.
     await page.waitForURL("http://tauri.localhost/", { timeout: 15000 });
-    await prepare(page, origin);
-    console.log("PASS: Tauri window and saved settings");
+    if (!(await page.evaluate(() => window.isTauri && window.isSecureContext)))
+      throw new Error("Expected the packaged Dadis webview");
     await test(page);
   } finally {
     await desktop?.close().catch(() => {});
@@ -129,6 +84,9 @@ export async function withDesktop(origin, test, prepare = selectServer) {
       const stopped = once(app, "exit");
       if (app.kill()) await stopped;
     }
+    // After a failure the account of the tested app would stay in the Credential Manager.
+    if (process.platform === "win32")
+      spawnSync("cmdkey", [`/delete:Dadis:${origin}`]);
     // Only delete the temporary profile created by this invocation under target.
     if (
       path.dirname(profile) === target &&

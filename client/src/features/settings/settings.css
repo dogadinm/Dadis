@@ -52,9 +52,6 @@
 .settings-tabs button[aria-pressed="true"] svg {
   color: var(--accent);
 }
-.nickname-setting:has(+ label) {
-  margin-bottom: 16px;
-}
 .swatches {
   display: flex;
   gap: 8px;

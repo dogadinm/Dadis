@@ -1,32 +1,13 @@
-export type ServerUrlErrorKind = "invalidAddress" | "unsupportedProtocol" | "notOrigin";
-
-export class ServerUrlError extends Error {
-  readonly kind: ServerUrlErrorKind;
-
-  constructor(kind: ServerUrlErrorKind) {
-    super(kind);
-    this.name = "ServerUrlError";
-    this.kind = kind;
-  }
-}
-
 export function isLocalHost(hostname: string): boolean {
   return hostname === "127.0.0.1" || hostname === "localhost";
 }
 
+// The address of a server without anything else. Only a server on this computer may work without HTTPS.
 export function normalizeServerUrl(value: string): string {
-  let url: URL;
-  try {
-    url = new URL(value.trim());
-  } catch {
-    throw new ServerUrlError("invalidAddress");
-  }
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalHost(url.hostname))) {
-    throw new ServerUrlError("unsupportedProtocol");
-  }
-  if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
-    throw new ServerUrlError("notOrigin");
-  }
+  const url = new URL(value.trim());
+  const allowed = url.protocol === "https:" || (url.protocol === "http:" && isLocalHost(url.hostname));
+  const extra = url.username || url.password || url.pathname !== "/" || url.search || url.hash;
+  if (!allowed || extra) throw new Error("Invalid server address");
   return url.origin;
 }
 

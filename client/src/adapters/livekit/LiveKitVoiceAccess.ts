@@ -1,5 +1,4 @@
 import { isLocalHost, normalizeServerUrl } from "../../shared/serverUrl";
-import { trimJoinValue, validateJoin } from "../../shared/validation";
 import { VoiceError, type RoomAccess, type RoomAccessProvider } from "../../voice";
 
 const TOKEN_TIMEOUT_MS = 10_000;
@@ -43,7 +42,7 @@ export class LiveKitVoiceAccess implements RoomAccessProvider {
     this.server = normalizeServerUrl(server);
   }
 
-  // A server with a lobby expects the access code of the account. The local server for development ignores it.
+  // The room is the ID of a group. The server takes the name from the account behind the access code.
   async request(
     room: string,
     name: string,
@@ -51,12 +50,9 @@ export class LiveKitVoiceAccess implements RoomAccessProvider {
     accessCode?: string,
   ): Promise<RoomAccess> {
     signal.throwIfAborted();
-    const input = { room: trimJoinValue(room), name: trimJoinValue(name) };
-    const issue = validateJoin(input.room, input.name);
-    if (issue) throw new VoiceError(issue);
-
     const endpoint = new URL("/api/token", this.server);
-    endpoint.search = new URLSearchParams(input).toString();
+    // Servers up to version 0.5.6 refuse a request without a name.
+    endpoint.search = new URLSearchParams({ room, name }).toString();
     const request = AbortSignal.any([signal, AbortSignal.timeout(TOKEN_TIMEOUT_MS)]);
     try {
       const response = await fetch(endpoint, {
@@ -68,7 +64,7 @@ export class LiveKitVoiceAccess implements RoomAccessProvider {
       if (!response.ok) throw responseError(response.status);
       const data: unknown = await response.json();
       request.throwIfAborted();
-      return { ...input, ...parseCredentials(data, endpoint) };
+      return { room, name, ...parseCredentials(data, endpoint) };
     } catch (error) {
       // A user cancellation should not appear as a failed connection.
       signal.throwIfAborted();

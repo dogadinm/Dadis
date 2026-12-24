@@ -1,6 +1,6 @@
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { DialogHeading } from "../../shared/DialogHeading";
-import { NAME_LIMIT, trimJoinValue } from "../../shared/validation";
+import { NAME_LIMIT, trimName } from "../../shared/validation";
 import type { Group } from "./Lobby";
 import { lobbyMessages } from "./lobbyMessages";
 
@@ -21,7 +21,7 @@ export function GroupDialog({ ref, groups, offline, onCreate, onDelete }: GroupD
   const dialog = useRef<HTMLDialogElement>(null);
   const [target, setTarget] = useState<Group>();
   const [draft, setDraft] = useState("");
-  const value = trimJoinValue(draft);
+  const value = trimName(draft);
   const duplicate = groups.some((group) => group.name.toLowerCase() === value.toLowerCase());
   const tooLong = Array.from(value).length > NAME_LIMIT;
   const valid = target

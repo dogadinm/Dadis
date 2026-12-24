@@ -1,9 +1,6 @@
 export type VoiceErrorKind =
   | "network"
   | "invalidInput"
-  | "missingFields"
-  | "nameTooLong"
-  | "roomTooLong"
   | "accessDenied"
   | "server"
   | "invalidResponse"

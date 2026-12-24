@@ -2,16 +2,12 @@ import type { ReactNode } from "react";
 import type { Accent } from "./SettingsStore";
 
 interface GeneralPanelProps {
-  // Without a value the field is hidden: not every build lets the user change it.
+  // Hidden until the user has signed in.
   nickname?: string;
-  address?: string;
   accent: Accent;
   inCall?: boolean;
-  locked: boolean;
-  // Settings of the account, on servers that have accounts.
   account?: ReactNode;
   onNicknameChange: (value: string) => void;
-  onAddressChange: (value: string) => void;
   onAccentChange: (value: Accent) => void;
 }
 
@@ -19,13 +15,10 @@ const colors = { lilac: "Сирень", mint: "Мята", sky: "Небо" } as c
 
 export function GeneralPanel({
   nickname,
-  address,
   accent,
   inCall,
-  locked,
   account,
   onNicknameChange,
-  onAddressChange,
   onAccentChange,
 }: GeneralPanelProps) {
   return (
@@ -45,23 +38,6 @@ export function GeneralPanel({
         </div>
       )}
       {account}
-      {address !== undefined && (
-        <>
-          <label htmlFor="server-url">Адрес сервера</label>
-          <input
-            id="server-url"
-            className="field"
-            inputMode="url"
-            required
-            spellCheck={false}
-            disabled={locked}
-            autoComplete="off"
-            value={address}
-            onChange={(event) => onAddressChange(event.target.value)}
-          />
-          {locked && <p className="help">Для смены адреса выйдите из звонка и лобби.</p>}
-        </>
-      )}
 
       <fieldset>
         <legend>Цвет интерфейса</legend>

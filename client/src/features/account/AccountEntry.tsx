@@ -2,27 +2,23 @@ import { useState } from "react";
 import { ArrowRight, KeyRound, LoaderCircle, UserRound } from "lucide-react";
 import { CopyButton } from "../../shared/CopyButton";
 import { EntryCard } from "../../shared/EntryCard";
-import { trimJoinValue } from "../../shared/validation";
+import { trimName } from "../../shared/validation";
 import type { Account, AccountSnapshot } from "./Account";
 import { accountMessages } from "./accountMessages";
 
 interface AccountEntryProps {
   account: Account;
   state: AccountSnapshot;
-  initialName: string;
-  // Dadis.exe for friends contains the lobby code. Other builds ask for it.
-  pinnedServer: boolean;
 }
 
 // Everything between the start of the application and the lobby.
-export function AccountEntry({ account, state, initialName, pinnedServer }: AccountEntryProps) {
-  const [name, setName] = useState(initialName);
+export function AccountEntry({ account, state }: AccountEntryProps) {
+  const [name, setName] = useState("");
   const [key, setKey] = useState("");
-  const [code, setCode] = useState("");
   const [hasKey, setHasKey] = useState(false);
-  const user = trimJoinValue(name);
+  const user = trimName(name);
   const busy = state.phase === "signing-in";
-  const ready = !!(hasKey ? key : user).trim() && (pinnedServer || !!code.trim());
+  const ready = !!(hasKey ? key : user).trim();
   const edit = (change: () => void) => {
     account.clearError();
     change();
@@ -43,8 +39,8 @@ export function AccountEntry({ account, state, initialName, pinnedServer }: Acco
       }
       onSubmit={() => {
         if (busy || !ready) return;
-        if (hasKey) account.signIn(key, code);
-        else account.create(user, code);
+        if (hasKey) account.signIn(key);
+        else account.create(user);
       }}
     >
       {hasKey ? (
@@ -80,26 +76,6 @@ export function AccountEntry({ account, state, initialName, pinnedServer }: Acco
             value={name}
             placeholder="Как вас называть?"
             onChange={(event) => edit(() => setName(event.target.value))}
-          />
-        </label>
-      )}
-      {!pinnedServer && (
-        <label>
-          <span>
-            <KeyRound size={16} />
-            Код лобби
-          </span>
-          <input
-            className="field"
-            id="lobby-code"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            required
-            disabled={busy}
-            value={code}
-            placeholder="Вставьте общий код"
-            onChange={(event) => edit(() => setCode(event.target.value))}
           />
         </label>
       )}

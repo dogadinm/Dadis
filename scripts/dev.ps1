@@ -25,6 +25,18 @@ function Get-DadisSetting([string]$Name, [string]$Default = '') {
     return $Default
 }
 
+# The same address and code go into the client and to the server. Returns the previous values.
+function Set-DadisVariables([hashtable]$Values) {
+    $previous = @{}
+    foreach ($name in $Values.Keys) {
+        $previous[$name] = [Environment]::GetEnvironmentVariable($name)
+        # New versions of PowerShell would keep an empty variable instead of removing it.
+        if ($null -eq $Values[$name]) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
+        else { Set-Item "Env:$name" $Values[$name] }
+    }
+    return $previous
+}
+
 function Assert-DadisPorts([int]$Port) {
     $network = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
     $tcp = $network.GetActiveTcpListeners().Port
@@ -73,6 +85,18 @@ if ($TestVoice -and ($Check -or -not (Get-Command node.exe -ErrorAction Silently
 if (-not (Test-Path -LiteralPath $livekitExe -PathType Leaf)) {
     throw 'LiveKit is missing. Run scripts\get-livekit.ps1 from the project root first.'
 }
+if (-not (Test-Path -LiteralPath (Join-Path $root 'client/node_modules/.bin/vite.cmd'))) {
+    npm.cmd ci --prefix (Join-Path $root 'client') --no-fund --no-audit
+    if ($LASTEXITCODE -ne 0) { throw 'Client dependency installation failed.' }
+}
+if ($TestVoice) {
+    # The test starts its own server with temporary accounts, so local accounts stay as they are.
+    $options = @('calls')
+    if ($Desktop) { $options += '--desktop' }
+    node.exe (Join-Path $root 'tests\voice\run.mjs') @options
+    if ($LASTEXITCODE -ne 0) { throw 'Voice test failed.' }
+    return
+}
 $installed = & $livekitExe --version
 if ($LASTEXITCODE -ne 0 -or $installed -notmatch 'version (\d+\.\d+\.\d+)') {
     throw 'Unable to verify LiveKit. Run scripts\get-livekit.ps1.'
@@ -100,32 +124,30 @@ $address = Get-DadisSetting 'SERVER_ADDR' '127.0.0.1:3000'
 if ($address -notmatch '^(127\.0\.0\.1|localhost):([1-9]\d{0,4})$') {
     throw 'Set SERVER_ADDR to a local address, for example 127.0.0.1:3000.'
 }
-$serverHost = $Matches[1]
 $port = [int]$Matches[2]
 if ($port -gt 65535 -or $port -in 7880, 7881) { throw 'Invalid or reserved SERVER_ADDR port.' }
 $url = "http://$address/"
+# An older .env has no such lines.
+$lobbyKey = Get-DadisSetting 'DADIS_LOBBY_KEY' 'local-lobby-code'
+$variables = @{
+    DADIS_LOBBY_KEY = $lobbyKey
+    DADIS_DATA_DIR = Get-DadisSetting 'DADIS_DATA_DIR' 'target/local'
+    VITE_DADIS_LOBBY_CODE = $lobbyKey
+}
+if ($Desktop) {
+    $variables.VITE_DADIS_SERVER_URL = "http://$address"
+    $variables.DADIS_DESKTOP_LOBBY_KEY = $lobbyKey
+}
 Assert-DadisPorts $port
 
 $desktopApp = $null
 $livekit = $null
 $server = $null
+$previous = Set-DadisVariables $variables
 Push-Location -LiteralPath $root
 try {
-    if (-not (Test-Path -LiteralPath 'client/node_modules/.bin/vite.cmd')) {
-        npm.cmd ci --prefix client --no-fund --no-audit
-        if ($LASTEXITCODE -ne 0) { throw 'Client dependency installation failed.' }
-    }
     if ($Desktop) {
-        $previousHost = $env:VITE_DADIS_LOCAL_HOST
-        $previousPort = $env:VITE_DADIS_LOCAL_PORT
-        try {
-            $env:VITE_DADIS_LOCAL_HOST = $serverHost
-            $env:VITE_DADIS_LOCAL_PORT = "$port"
-            npm.cmd --prefix client run desktop:build
-        } finally {
-            $env:VITE_DADIS_LOCAL_HOST = $previousHost
-            $env:VITE_DADIS_LOCAL_PORT = $previousPort
-        }
+        npm.cmd --prefix client run desktop:build
     } else {
         npm.cmd --prefix client run build
     }
@@ -144,15 +166,6 @@ try {
 
     Write-Host "Dadis is ready at $url"
     if ($Check) { return }
-    if ($TestVoice) {
-        if ($Desktop) {
-            node.exe .\tests\voice\livekit-client.mjs $url --desktop
-        } else {
-            node.exe .\tests\voice\livekit-client.mjs $url
-        }
-        if ($LASTEXITCODE -ne 0) { throw 'Voice test failed.' }
-        return
-    }
     if ($Desktop) {
         $desktopApp = Start-Process -FilePath (Join-Path $root 'target/release/Dadis.exe') -WorkingDirectory $root -PassThru
     } elseif (-not $NoBrowser) {
@@ -180,5 +193,6 @@ try {
         } catch { Write-Warning "Could not stop process $($child.Id): $_" }
         finally { $child.Dispose() }
     }
+    $null = Set-DadisVariables $previous
     Pop-Location
 }

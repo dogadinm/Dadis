@@ -12,7 +12,7 @@ const mime = {
   svg: "image/svg+xml",
 };
 
-async function buildClient(origin) {
+async function buildClient(origin, lobbyCode) {
   const root = new URL("../../../client/", import.meta.url);
   const require = createRequire(new URL("package.json", root));
   const { build } = await import(pathToFileURL(require.resolve("vite")));
@@ -21,8 +21,8 @@ async function buildClient(origin) {
     envDir: false,
     logLevel: "warn",
     define: {
-      "import.meta.env.VITE_DADIS_VOICE_BACKEND": JSON.stringify("vps"),
       "import.meta.env.VITE_DADIS_SERVER_URL": JSON.stringify(origin),
+      "import.meta.env.VITE_DADIS_LOBBY_CODE": JSON.stringify(lobbyCode),
     },
     build: { write: false },
   });
@@ -39,8 +39,8 @@ async function buildClient(origin) {
   return assets;
 }
 
-export async function serveClient(origin, onUnexpectedRequest) {
-  const assets = await buildClient(origin);
+export async function serveClient(origin, lobbyCode, onUnexpectedRequest) {
+  const assets = await buildClient(origin, lobbyCode);
   const server = createServer((request, response) => {
     const file = request.url === "/" ? "/index.html" : request.url;
     if (!assets.has(file)) {

@@ -37,15 +37,8 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function entry(state: Partial<AccountSnapshot> = {}, pinnedServer = true) {
-  render(
-    <AccountEntry
-      account={account}
-      state={{ ...signedOut, ...state }}
-      initialName=""
-      pinnedServer={pinnedServer}
-    />,
-  );
+function entry(state: Partial<AccountSnapshot> = {}) {
+  render(<AccountEntry account={account} state={{ ...signedOut, ...state }} />);
 }
 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -54,11 +47,10 @@ const type = (label: string, value: string) =>
 
 it("needs only a name the first time", () => {
   entry();
-  expect(screen.queryByLabelText("Код лобби")).toBeNull();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Войти" }).disabled).toBe(true);
   type("Ваше имя", " Вася ");
   press("Войти");
-  expect(account.create).toHaveBeenCalledExactlyOnceWith("Вася", "");
+  expect(account.create).toHaveBeenCalledExactlyOnceWith("Вася");
 });
 
 it("lets a person with a key into an existing account", () => {
@@ -68,17 +60,8 @@ it("lets a person with a key into an existing account", () => {
   expect(account.clearError).toHaveBeenCalledOnce();
   type("Ваш ключ", key);
   press("Войти");
-  expect(account.signIn).toHaveBeenCalledExactlyOnceWith(key, "");
+  expect(account.signIn).toHaveBeenCalledExactlyOnceWith(key);
   expect(account.create).not.toHaveBeenCalled();
-});
-
-it("asks for the lobby code when the application does not know it", () => {
-  entry({}, false);
-  type("Ваше имя", "Вася");
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Войти" }).disabled).toBe(true);
-  type("Код лобби", "code");
-  press("Войти");
-  expect(account.create).toHaveBeenCalledWith("Вася", "code");
 });
 
 it("shows the key of a new account once", () => {

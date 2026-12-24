@@ -1,23 +1,32 @@
-// Test calls through LiveKit. Run with scripts/dev.ps1 -TestVoice, which starts a local stack.
+// Test calls in the groups. run.mjs starts the server and LiveKit for it.
 import assert from "node:assert/strict";
-import { launchBrowser } from "./support/browser.mjs";
 import { withDesktop } from "./support/desktop.mjs";
 import {
   amplification,
-  leave,
   remote,
   sound,
   volume,
   waitForRemoteMic,
 } from "./support/media.mjs";
+import {
+  createAccount,
+  createGroup,
+  groupButton,
+  join,
+  leave,
+  screenshot,
+  signIn,
+} from "./support/people.mjs";
+import { serveClient } from "./support/web-client.mjs";
 
-const url = new URL(process.argv[2] || "http://127.0.0.1:3000/");
-assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
-const room = "test-" + Date.now();
-const submit = "#join-form button[type=submit]";
+const room = "Друзья";
+const otherRoom = "Соседи";
+// Of the browser client.
+let url;
 
-async function client(browser, name) {
-  const page = await browser.newPage();
+// `app` is the page inside Dadis.exe. Without one a browser page opens.
+async function client(browser, name, app) {
+  const page = app ?? (await browser.newPage());
   page.setDefaultTimeout(15000);
   await page.addInitScript(() => {
     // Close only the test tab's signaling transport when simulating an outage.
@@ -70,18 +79,10 @@ async function client(browser, name) {
       return play.call(this);
     };
   });
-  await page.goto(url.href);
-  await page.fill("#name", name);
-  await page.fill("#room", room);
-  return page;
-}
-
-async function join(page) {
-  await page.click(submit);
-  await page.waitForSelector("#call-panel:not([hidden]), #status.error");
-  const error = page.locator("#status.error");
-  if (await error.count())
-    throw new Error("Could not join the room: " + (await error.innerText()));
+  if (app) await page.reload();
+  else await page.goto(url);
+  const key = await createAccount(page, name);
+  return { page, key };
 }
 
 // Wait for the two notes about a person or the user, up for joining and down for leaving.
@@ -93,19 +94,21 @@ async function heard(page, sound) {
 }
 
 async function cancelPendingJoin(browser) {
-  const page = await client(browser, "Cancel");
+  const { page } = await client(browser, "Cancel");
   try {
+    await createGroup(page, room);
+    await createGroup(page, otherRoom);
     // Hold a valid response until the user cancels the pending join.
     const token = "**/api/token*";
     const pending = Promise.withResolvers();
     await page.route(token, (route) => pending.resolve(route), { times: 1 });
     const [request] = await Promise.all([
       page.waitForRequest(token),
-      page.click(submit),
+      groupButton(page, room).click(),
     ]);
     const route = await pending.promise;
     const response = await route.fetch({ timeout: 5000 });
-    assert.ok(response.ok(), "Expected valid room credentials");
+    assert.ok(response.ok(), "Expected valid group credentials");
     // Require cancellation before the normal 10-second fetch timeout.
     await Promise.all([
       page.waitForEvent("requestfailed", {
@@ -115,9 +118,8 @@ async function cancelPendingJoin(browser) {
       page.click("#cancel-join").then(() => route.fulfill({ response })),
     ]);
 
-    await page.waitForSelector(submit + ":enabled");
-    assert.ok(await page.isEnabled("#name"));
-    assert.ok(await page.isEnabled("#room"));
+    await page.waitForSelector("#cancel-join", { state: "detached" });
+    assert.ok(await groupButton(page, room).isEnabled());
     assert.equal(await page.locator("#call-panel, #status.error").count(), 0);
     assert.equal(
       await page.evaluate(() => window.signals.length),
@@ -137,30 +139,21 @@ async function cancelPendingJoin(browser) {
   }
 }
 
-async function switchRooms(page, peer) {
-  const change = page.getByRole("button", { name: /Сменить комнату/ });
-  const next = room + "-next";
+async function switchGroups(page, peer) {
   await page.click("#mic-btn");
   await waitForRemoteMic(peer, false);
   const captures = await page.evaluate(() => window.captureRequests);
   await page.click(".server-toggle");
-  assert.ok(await page.isDisabled("#server-url"));
   await page.getByRole("button", { name: "Мята" }).click();
   await page.getByRole("button", { name: "Сохранить" }).click();
-  await change.click();
-  await page.fill("#next-room", " " + room + " ");
-  assert.ok(await page.getByRole("button", { name: "Перейти" }).isDisabled());
-  await page.keyboard.press("Escape");
   await sound(page);
   await waitForRemoteMic(peer, false);
 
-  await change.click();
-  await page.fill("#next-room", next);
-  await page.keyboard.press("Enter");
+  await groupButton(page, otherRoom).click();
   await page.waitForFunction(
     (name) =>
       document.querySelector("#call-panel #room-title")?.textContent === name,
-    next,
+    otherRoom,
   );
   await peer.waitForFunction(
     () => document.querySelectorAll("#participants li").length === 1,
@@ -173,21 +166,21 @@ async function switchRooms(page, peer) {
   assert.equal(await page.evaluate(() => window.captureRequests), captures);
   await leave(page);
   await page.reload();
-  assert.equal(await page.inputValue("#room"), next);
+  await page.waitForSelector("#account-entry");
   assert.equal(await page.locator(".app").getAttribute("data-accent"), "mint");
   console.log(
-    "PASS: settings and canceled switch kept the call, confirmed switch preserved mute",
+    "PASS: settings kept the call, another group kept the microphone muted",
   );
 }
 
 async function joinMuted(browser, peer) {
-  const listener = await client(browser, "Carol");
+  const { page: listener } = await client(browser, "Carol");
   try {
     const mic = listener.locator("#join-mic");
     assert.equal(await mic.getAttribute("aria-pressed"), "true");
     await mic.click();
     assert.equal(await mic.getAttribute("aria-pressed"), "false");
-    await join(listener);
+    await join(listener, room);
 
     await Promise.all([sound(listener), waitForRemoteMic(peer, false)]);
     assert.equal(
@@ -205,7 +198,7 @@ async function joinMuted(browser, peer) {
     console.log(
       "PASS: received audio without opening the microphone, then enabled it and transmitted",
     );
-    await switchRooms(listener, peer);
+    await switchGroups(listener, peer);
   } finally {
     await listener.close();
   }
@@ -252,7 +245,7 @@ async function selectFakeDevice(page, selector) {
 }
 
 async function pushToTalk(browser, peer) {
-  const page = await client(browser, "Dana");
+  const { page, key } = await client(browser, "Dana");
   const save = "dialog[open] button[type=submit]";
   async function checkMic(enabled) {
     await Promise.all([
@@ -289,15 +282,16 @@ async function pushToTalk(browser, peer) {
     await page.click("#mode-ptt");
     assert.equal(await page.inputValue("#talk-key"), "F8");
     await page.click(save);
-    await page.waitForSelector(".talk-preview");
+    const hint = page.getByText("Чтобы говорить, удерживайте F8");
+    await hint.waitFor();
     await page.reload();
-    await page.waitForSelector(".talk-preview");
-    await page.fill("#name", "Dana");
-    await page.fill("#room", room);
+    // The browser forgets the account but not the settings.
+    await signIn(page, key);
+    await hint.waitFor();
     assert.equal(await page.locator("#join-mic").count(), 0);
 
     const captures = await page.evaluate(() => window.captureRequests);
-    await join(page);
+    await join(page, room);
     await Promise.all([sound(page), checkMic(false)]);
     assert.equal(
       await page.evaluate(() => window.captureRequests),
@@ -373,7 +367,7 @@ async function pushToTalk(browser, peer) {
 }
 
 async function voiceActivation(browser, peer) {
-  const page = await client(browser, "Eve");
+  const { page } = await client(browser, "Eve");
   const save = "dialog[open] button[type=submit]";
   const setLevel = (level) =>
     page.evaluate((value) => {
@@ -414,7 +408,7 @@ async function voiceActivation(browser, peer) {
     await page.click(save);
     if ((await page.getAttribute("#join-mic", "aria-pressed")) === "true")
       await page.click("#join-mic");
-    await join(page);
+    await join(page, room);
     await Promise.all([sound(page), waitForRemoteMic(peer, false)]);
     assert.equal(
       await page.evaluate(() => window.captureRequests),
@@ -474,7 +468,7 @@ async function retryBlockedPlayback(page) {
   await page.evaluate(() => {
     window.blockPlayback = true;
   });
-  await join(page);
+  await join(page, room);
   const retry = page.getByRole("button", { name: "Запустить звук" });
   await retry.waitFor();
   const count = await page.evaluate(() => window.captureRequests);
@@ -490,33 +484,28 @@ async function retryBlockedPlayback(page) {
   assert.equal(await page.evaluate(() => window.captureRequests), count);
 }
 
-async function test(browser, desktop) {
-  const a = await client(browser, "Alice");
-  const b = desktop || (await client(browser, "Bob"));
-  if (!desktop) {
-    // The built-in tone of Chrome is so loud that the limiter would hide the amplification.
-    await b.evaluate(() => {
-      window.syntheticCapture = async () => {
-        const context = new AudioContext();
-        await context.resume();
-        const tone = context.createOscillator();
-        const gain = context.createGain();
-        gain.gain.value = 0.18;
-        const output = context.createMediaStreamDestination();
-        tone.connect(gain).connect(output);
-        tone.start();
-        output.stream.oninactive = () => context.close();
-        return output.stream;
-      };
-    });
-  }
-  if (desktop) {
-    await b.fill("#name", "Bob");
-    await b.fill("#room", room);
-  }
-  await join(a);
+async function testPair(browser, app) {
+  const { page: a } = await client(browser, "Alice");
+  const { page: b } = await client(browser, "Bob", app);
+  // Never open a physical microphone in Dadis.exe. The built-in tone of Chrome is so loud that
+  // the limiter would hide the amplification.
+  await b.evaluate(() => {
+    window.syntheticCapture = async () => {
+      const context = new AudioContext();
+      await context.resume();
+      const tone = context.createOscillator();
+      const gain = context.createGain();
+      gain.gain.value = 0.18;
+      const output = context.createMediaStreamDestination();
+      tone.connect(gain).connect(output);
+      tone.start();
+      output.stream.oninactive = () => context.close();
+      return output.stream;
+    };
+  });
+  await join(a, room);
   await heard(a, "joined");
-  await join(b);
+  await join(b, room);
   await heard(a, "joined");
   await Promise.all([sound(a), sound(b)]);
   console.log("PASS: audio received in both directions");
@@ -530,10 +519,7 @@ async function test(browser, desktop) {
     await participant.locator(".participant-button").click();
     const dialog = participant.locator("dialog");
     await dialog.getByRole("slider").fill(String(percent));
-    if (process.env.DADIS_TEST_SCREENSHOTS && percent > 100)
-      await a.screenshot({
-        path: process.env.DADIS_TEST_SCREENSHOTS + "/volume.png",
-      });
+    if (percent > 100) await screenshot(a, "volume");
     await a.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
   };
@@ -551,6 +537,12 @@ async function test(browser, desktop) {
   await b.waitForFunction(
     () => document.querySelectorAll("#participants li").length === 1,
   );
+  // Deafen also muted the microphone, and the lobby keeps that choice.
+  assert.equal(
+    await a.locator("#join-mic").getAttribute("aria-pressed"),
+    "false",
+  );
+  await a.click("#join-mic");
   await retryBlockedPlayback(a);
   await volume(a, 0.35);
   await setVolume(100);
@@ -566,17 +558,16 @@ async function test(browser, desktop) {
   await a.evaluate(() => {
     window.denyMic = true;
   });
-  await a.click(submit);
+  await groupButton(a, room).click();
   await a.waitForSelector("#status.error");
   assert.match(await a.locator("#status").innerText(), /доступ к микрофону/);
-  await a.waitForSelector(submit + ":enabled");
   await b.waitForFunction(
     () => document.querySelectorAll("#participants li").length === 1,
   );
   await a.evaluate(() => {
     window.denyMic = false;
   });
-  await join(a);
+  await join(a, room);
   await Promise.all([sound(a), sound(b)]);
   console.log("PASS: microphone denied, then rejoined with working audio");
 
@@ -596,12 +587,12 @@ async function test(browser, desktop) {
     () => document.querySelectorAll("#participants li").length === 1,
   );
   await heard(a, "left");
-  await join(a);
+  await join(a, room);
   await heard(a, "joined");
   await sound(a);
   await leave(b);
   await heard(a, "left");
-  await join(b);
+  await join(b, room);
   await heard(a, "joined");
   await leave(a);
   await b.waitForFunction(
@@ -617,17 +608,19 @@ async function test(browser, desktop) {
   console.log("PASS: both clients disconnected cleanly");
 }
 
-const browser = await launchBrowser([
-  "--use-fake-device-for-media-stream",
-  "--use-fake-ui-for-media-stream",
-]);
-try {
-  await cancelPendingJoin(browser);
-  if (process.argv.includes("--desktop")) {
-    await withDesktop(url.origin, (page) => test(browser, page));
-  } else {
-    await test(browser);
+export async function testCalls({ browser, origin, lobbyCode, desktop }) {
+  const unexpected = [];
+  const web = await serveClient(origin, lobbyCode, (file) =>
+    unexpected.push(file),
+  );
+  url = web.url;
+  try {
+    await cancelPendingJoin(browser);
+    if (desktop)
+      await withDesktop(origin, lobbyCode, (app) => testPair(browser, app));
+    else await testPair(browser);
+    assert.deepEqual(unexpected, []);
+  } finally {
+    web.close();
   }
-} finally {
-  await browser.close();
 }

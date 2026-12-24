@@ -77,12 +77,6 @@ export async function sound(page, audible = true) {
   );
 }
 
-export async function leave(page) {
-  await page.click("#leave-btn");
-  await page.waitForSelector("#join-form:not([hidden])");
-  await page.waitForFunction(() => !document.querySelector("audio"));
-}
-
 export async function waitForRemoteMic(page, enabled) {
   const label = enabled ? "Микрофон включён" : "Микрофон выключен";
   await page.locator(`${remote} [aria-label="${label}"]`).waitFor({

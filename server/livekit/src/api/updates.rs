@@ -13,23 +13,23 @@ use axum::{
 use dadis_core::access::{account_key, lobby_key};
 use tower_http::services::ServeDir;
 
-use super::{Members, text};
+use super::{App, text};
 
-pub(super) fn routes(members: Arc<Members>, dir: PathBuf) -> Router {
+pub(super) fn routes(app: Arc<App>, dir: PathBuf) -> Router {
     let files = ServeDir::new(&dir).append_index_html_on_directories(false);
     Router::new()
         .route("/v1/updates/latest.json", get(latest))
         .with_state(dir)
         .nest_service("/v1/updates/files", files)
-        .layer(from_fn_with_state(members, admit))
+        .route_layer(from_fn_with_state(app, admit))
 }
 
 /// A signed-in computer always gets updates, also after the lobby code has changed.
 /// The code itself is enough for a person who has not signed in yet.
-async fn admit(State(members): State<Arc<Members>>, request: Request, next: Next) -> Response {
+async fn admit(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     let code = text(request.headers(), header::AUTHORIZATION);
-    let known = account_key::bearer(code).is_some_and(|key| members.accounts.find(key).is_ok());
-    if !known && !lobby_key::allowed_bearer(code, members.lobby.key()) {
+    let known = account_key::bearer(code).is_some_and(|key| app.accounts.find(key).is_ok());
+    if !known && !lobby_key::allowed_bearer(code, app.lobby.key()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     next.run(request).await

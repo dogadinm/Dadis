@@ -8,15 +8,10 @@ import {
 import { talkKeys } from "../../features/voice/TalkShortcut";
 import type { VolumeStore } from "../../features/voice/VolumeStore";
 import { normalizeThresholdDb } from "../../shared/activation";
-import { normalizeServerUrl } from "../../shared/serverUrl";
-import { trimJoinValue } from "../../shared/validation";
 import { MAX_VOLUME } from "../../voice";
 
 const keys = {
   audio: "dadis-audio",
-  server: "dadis-server",
-  room: "dadis-room",
-  name: "vc-name",
   accent: "dadis-accent",
   volumes: "dadis-volumes",
 };
@@ -70,20 +65,12 @@ function loadVolumes() {
 export class LocalSettingsStore implements SettingsStore, VolumeStore {
   // Read on every change in a call, so it is kept in memory.
   private readonly volumes = loadVolumes();
-  private readonly defaultServer: string;
-
-  constructor(defaultServer: string) {
-    this.defaultServer = defaultServer;
-  }
 
   load(): ClientSettings {
     const accent = read(keys.accent);
     return {
-      server: this.loadServer(),
       audio: loadAudio(),
       accent: accent === "mint" || accent === "sky" ? accent : "lilac",
-      room: read(keys.room) ?? "игры",
-      name: read(keys.name) ?? "",
     };
   }
 
@@ -95,15 +82,6 @@ export class LocalSettingsStore implements SettingsStore, VolumeStore {
     save(keys.accent, accent);
   }
 
-  saveServer(server: string) {
-    save(keys.server, normalizeServerUrl(server));
-  }
-
-  saveLastRoom(room: string, name: string) {
-    save(keys.room, trimJoinValue(room));
-    save(keys.name, trimJoinValue(name));
-  }
-
   loadVolume(person: string) {
     return this.volumes.get(person) ?? 1;
   }
@@ -112,16 +90,5 @@ export class LocalSettingsStore implements SettingsStore, VolumeStore {
     if (volume === 1) this.volumes.delete(person);
     else this.volumes.set(person, volume);
     save(keys.volumes, JSON.stringify(Object.fromEntries(this.volumes)));
-  }
-
-  private loadServer() {
-    const saved = read(keys.server);
-    if (!saved) return this.defaultServer;
-    try {
-      return normalizeServerUrl(saved);
-    } catch {
-      // Older versions may have stored an invalid server URL.
-      return this.defaultServer;
-    }
   }
 }

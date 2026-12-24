@@ -6,28 +6,24 @@ paths:
   /api/token:
     get:
       operationId: requestRoomToken
-      summary: Получить токен для входа в комнату LiveKit
+      summary: Получить токен для входа в звонок группы
       description: |
-        Сервер с лобби (`DADIS_LOBBY_KEY`) требует ключ компьютера в заголовке `Authorization: Bearer u1.<ключ>`,
-        в `room` принимает только ID существующей группы, а имя берёт из аккаунта. Без лобби сервер для разработки
-        выдаёт токен для любой комнаты. Длина считается в кодовых точках Unicode после удаления пробельных символов по краям.
+        Имя и ID участника сервер берёт из аккаунта. Клиент ещё передаёт `name` для серверов до версии 0.5.6,
+        новый сервер этот параметр не читает.
+      security: [{ deviceKey: [] }]
       parameters:
         - name: room
           in: query
           required: true
+          description: ID существующей группы
           schema:
             type: string
-            minLength: 1
-            maxLength: 64
-          example: игры
+            format: uuid
         - name: name
           in: query
-          required: true
+          deprecated: true
           schema:
             type: string
-            minLength: 1
-            maxLength: 32
-          example: Игрок
       responses:
         '200':
           description: Токен участника и адрес медиасервера
@@ -45,7 +41,7 @@ paths:
                     format: uri
                     example: ws://localhost:7880
         '400':
-          description: Отсутствует параметр, значение пустое или превышает ограничение длины
+          description: Нет параметра `room`
           content:
             text/plain:
               schema:
@@ -69,7 +65,6 @@ paths:
               schema:
                 type: string
   /v1/account:
-    description: Аккаунты есть только на сервере с лобби (`DADIS_LOBBY_KEY`), см. docs/vps.md.
     get:
       operationId: showAccount
       summary: Узнать, чей это компьютер

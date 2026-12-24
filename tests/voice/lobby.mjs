@@ -1,9 +1,18 @@
 // Exercise the production React client with accounts, the lobby and groups, with no external
-// requests. vps-client.mjs starts the server and LiveKit for it.
+// requests. run.mjs starts the server and LiveKit for it.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { buildFriendsApp, withDesktop } from "./support/desktop.mjs";
+import { withDesktop } from "./support/desktop.mjs";
 import { sound, volume, waitForRemoteMic } from "./support/media.mjs";
+import {
+  createAccount,
+  createGroup,
+  groupButton,
+  join,
+  leave,
+  screenshot,
+  signIn,
+  signOut,
+} from "./support/people.mjs";
 import { startSocketProxy } from "./support/socket-proxy.mjs";
 import { serveClient } from "./support/web-client.mjs";
 
@@ -35,31 +44,28 @@ function syntheticAudio() {
   };
 }
 
-export async function testDadisClient(browser, { origin }, lobbyCode) {
+export async function testLobby({ browser, origin, lobbyCode, desktop }) {
   const proxy = await startSocketProxy(origin);
   let web;
   const room = "Друзья";
-  const friendsBuild = process.argv.includes("--friends");
   const errors = [];
   // The account key that each page has shown.
   const keys = new Map();
 
-  async function client(name, desktop) {
+  // `app` is the page inside Dadis.exe. Without one a browser page opens.
+  async function client(name, app) {
     const page =
-      desktop ??
+      app ??
       (await browser.newPage({
         viewport: { width: 850, height: 620 },
       }));
     page.setDefaultTimeout(15000);
     page.on("pageerror", (error) => errors.push(error.message));
-    if (desktop && !friendsBuild) await page.evaluate(syntheticAudio);
-    if (!desktop) {
-      await page.addInitScript(syntheticAudio);
-      await page.goto(web.url);
-    }
-    const automatic = desktop && friendsBuild;
-    await createAccount(page, automatic ? "New" : name, automatic);
-    if (automatic) {
+    await page.addInitScript(syntheticAudio);
+    if (app) await page.reload();
+    else await page.goto(web.url);
+    keys.set(page, await createAccount(page, app ? "New" : name));
+    if (app) {
       await page.click(".server-toggle");
       await page.fill("#nickname", name);
       await page.click("dialog[open] button[type=submit]");
@@ -75,45 +81,6 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     );
     await assertSilent(page);
     return page;
-  }
-
-  async function screenshot(page, file) {
-    const folder = process.env.DADIS_TEST_SCREENSHOTS;
-    if (folder) await page.screenshot({ path: `${folder}/${file}.png` });
-  }
-
-  async function createAccount(page, name, automatic) {
-    await page.fill("#account-name", name);
-    await screenshot(page, "account");
-    assert.equal(await page.locator("#lobby-code").count(), automatic ? 0 : 1);
-    if (!automatic) await page.fill("#lobby-code", lobbyCode);
-    await page.click("#account-entry button[type=submit]");
-    const key = await page.textContent("#new-key .account-key");
-    assert.match(key, /^DADIS(-[2-9A-Z]{4}){5}$/);
-    keys.set(page, key);
-    await screenshot(page, "account-key");
-    await page.click("#new-key button[type=submit]");
-    await page.waitForSelector("#new-group:enabled");
-  }
-
-  async function signOut(page) {
-    await page.click(".server-toggle");
-    // The second click confirms.
-    for (let i = 0; i < 2; i++)
-      await page
-        .locator(".account-actions")
-        .getByRole("button", { name: "Выйти" })
-        .click();
-    await page.waitForSelector("#account-entry");
-  }
-
-  async function signIn(page, key) {
-    await page.click("#account-switch");
-    await page.fill("#account-key", key.toLowerCase());
-    await screenshot(page, "account-sign-in");
-    if (await page.locator("#lobby-code").count())
-      await page.fill("#lobby-code", lobbyCode);
-    await page.click("#account-entry button[type=submit]");
   }
 
   // The old key must stop working, and the new one must open the same account.
@@ -150,20 +117,6 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
       ["/v1/lobby"],
     );
     assert.equal(await page.locator("audio").count(), 0);
-  }
-
-  const group = (page) =>
-    page.locator("button.group-link").filter({ hasText: room });
-
-  async function join(page) {
-    await group(page).click();
-    await page.waitForSelector("#call-panel, #status.error");
-    assert.equal(
-      await page.locator("#status.error").count(),
-      0,
-      await page.evaluate(() => document.querySelector("#status")?.textContent),
-    );
-    assert.equal(await page.textContent("#call-panel #room-title"), room);
   }
 
   async function silentAgain(page) {
@@ -224,37 +177,28 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     assert.match(text, /Звонок: connected/);
     assert.equal(text.includes(lobbyCode) || text.includes(room), false);
     if (process.env.DADIS_TEST_SCREENSHOTS) {
-      await page.screenshot({
-        path: process.env.DADIS_TEST_SCREENSHOTS + "/diagnostics.png",
-      });
+      await screenshot(page, "diagnostics");
       await page.setViewportSize({ width: 410, height: 520 });
-      await page.screenshot({
-        path: process.env.DADIS_TEST_SCREENSHOTS + "/diagnostics-small.png",
-      });
+      await screenshot(page, "diagnostics-small");
       await page.setViewportSize({ width: 850, height: 620 });
     }
     await page.click("dialog[open] .close");
   }
 
-  async function run(desktop) {
+  async function run(app) {
     const a = await client("Alice");
-    const b = await client("Bob", desktop);
-    await a.click("#new-group");
-    await a.fill("#group-name", room);
-    await a.click("#group-dialog button[type=submit]");
-    await Promise.all([group(a).waitFor(), group(b).waitFor()]);
+    const b = await client("Bob", app);
+    await createGroup(a, room);
+    await groupButton(b, room).waitFor();
     await Promise.all([assertSilent(a), assertSilent(b)]);
-    if (process.env.DADIS_TEST_SCREENSHOTS)
-      await b.screenshot({
-        path: process.env.DADIS_TEST_SCREENSHOTS + "/lobby.png",
-      });
-    await join(a);
+    await screenshot(b, "lobby");
+    await join(a, room);
     await b.click(".server-toggle");
     await b.click("#audio-tab");
     await b.click("#mode-voice");
     await b.click("dialog[open] button[type=submit]");
     await b.click("#join-mic");
-    await join(b);
+    await join(b, room);
     await sound(b);
     assert.equal(await b.evaluate(() => window.captures), 0);
     await b.click("#mic-btn");
@@ -262,7 +206,7 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     const c = await client("Charlie");
     await checkKeys(c, "Charlie");
     await c.evaluate(() => (window.signals = window.signals.slice(-1)));
-    await join(c);
+    await join(c, room);
     await Promise.all(
       [a, b, c].map((page) =>
         page.waitForFunction(
@@ -274,7 +218,7 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
         ),
       ),
     );
-    await c.click("#leave-btn");
+    await leave(c);
     await silentAgain(c);
     await interrupt(c, "Charlie", "/v1/lobby");
     await c.waitForSelector("button.group-link:enabled");
@@ -298,7 +242,7 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     ]);
     await b.click("#deaf-btn");
     await volume(b, 1);
-    // livekit-client.mjs covers a lost connection to LiveKit.
+    // calls.mjs covers a lost connection to LiveKit.
     await b.click("#mic-btn");
     await sound(a);
     await checkDiagnostics(b);
@@ -317,7 +261,7 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     await c.click("button.remove-group");
     await c.click("#group-dialog button[type=submit]");
     for (const page of [a, b, c]) {
-      await group(page).waitFor({ state: "detached" });
+      await groupButton(page, room).waitFor({ state: "detached" });
       await silentAgain(page);
       await signOut(page);
       assert.equal(
@@ -343,25 +287,12 @@ export async function testDadisClient(browser, { origin }, lobbyCode) {
     );
   }
   try {
-    web = await serveClient(proxy.origin, (file) =>
+    web = await serveClient(proxy.origin, lobbyCode, (file) =>
       errors.push("Unexpected request " + file),
     );
-    if (friendsBuild) {
-      buildFriendsApp(proxy.origin, lobbyCode);
-      await withDesktop(proxy.origin, run, async (page) => {
-        page.setDefaultTimeout(15000);
-        await page.addInitScript(syntheticAudio);
-        await page.reload();
-      });
-    } else if (process.argv.includes("--desktop")) {
-      await withDesktop(proxy.origin, run);
-    } else {
-      await run();
-    }
+    if (desktop) await withDesktop(proxy.origin, lobbyCode, run);
+    else await run();
   } finally {
-    // After a failure the entry of the tested app would stay in the Credential Manager.
-    if (process.platform === "win32")
-      spawnSync("cmdkey", [`/delete:Dadis:${proxy.origin}`]);
     proxy.close();
     web?.close();
   }

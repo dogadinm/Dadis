@@ -179,17 +179,11 @@
   background: #191735cf;
   box-shadow: inset 0 0 0 1px #ffffff22;
 }
-.lobby-content .section-title {
-  display: none;
-}
 .mic-preference,
 .lobby-content .info-card {
   min-height: var(--lobby-foot);
   padding: 12px clamp(14px, 2.4vw, 25px);
   margin-top: var(--lobby-gap);
-}
-.lobby-content .info-card .avatar {
-  width: 44px;
 }
 .mic-preference {
   justify-content: space-between;

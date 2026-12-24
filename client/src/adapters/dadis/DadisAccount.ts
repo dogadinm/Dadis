@@ -7,7 +7,7 @@ import type {
   SignedIn,
 } from "../../shared/protocol.generated";
 import { normalizeServerUrl } from "../../shared/serverUrl";
-import { trimJoinValue } from "../../shared/validation";
+import { trimName } from "../../shared/validation";
 import type { AccountStore, SavedAccount } from "../platform/accountStore";
 import { lobbyToken } from "./accessCodes";
 import { isValidName } from "./lobbyProtocol";
@@ -58,8 +58,8 @@ export class DadisAccount implements Account {
   constructor(
     server: string,
     private readonly store: AccountStore,
-    // The code built into Dadis.exe for friends. It replaces the one that a user would enter.
-    private readonly pinnedCode?: string,
+    // Known to every client of the server. It allows to create an account or to sign in.
+    private readonly lobbyCode: string,
   ) {
     this.origin = normalizeServerUrl(server);
   }
@@ -91,14 +91,14 @@ export class DadisAccount implements Account {
 
   confirmKey = () => this.update({ fresh: false, error: null });
 
-  create = (name: string, lobbyCode: string) => {
-    const user = trimJoinValue(name);
+  create = (name: string) => {
+    const user = trimName(name);
     if (!isValidName(user)) return this.update({ error: "invalid_name" });
-    void this.enter("/v1/account", { name: user } satisfies AccountName, lobbyCode, true);
+    void this.enter("/v1/account", { name: user } satisfies AccountName, true);
   };
 
-  signIn = (key: string, lobbyCode: string) => {
-    void this.enter("/v1/session", { key: key.trim() } satisfies AccountKey, lobbyCode, false);
+  signIn = (key: string) => {
+    void this.enter("/v1/session", { key: key.trim() } satisfies AccountKey, false);
   };
 
   check = () => {
@@ -112,7 +112,7 @@ export class DadisAccount implements Account {
 
   rename = (name: string) =>
     this.change(async (saved) => {
-      const body: AccountName = { name: trimJoinValue(name) };
+      const body: AccountName = { name: trimName(name) };
       const renamed = readProfile(await this.request<Profile>("PATCH", "/v1/account", body));
       return { ...saved, name: renamed };
     });
@@ -139,9 +139,9 @@ export class DadisAccount implements Account {
     this.check();
   }
 
-  private async enter(path: string, body: object, lobbyCode: string, fresh: boolean) {
+  private async enter(path: string, body: object, fresh: boolean) {
     if (this.state.phase !== "signed-out") return;
-    const token = lobbyToken(this.pinnedCode ?? lobbyCode.trim());
+    const token = lobbyToken(this.lobbyCode);
     if (!token) return this.update({ error: "invalid_code" });
     const { signal } = this.work;
     this.update({ phase: "signing-in", error: null });

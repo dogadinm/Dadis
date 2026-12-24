@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { normalizeServerUrl, ServerUrlError, socketUrl } from "./serverUrl";
+import { normalizeServerUrl, socketUrl } from "./serverUrl";
 
 it("allows local HTTP and normalizes HTTPS origins", () => {
   expect(normalizeServerUrl("http://127.0.0.1:3000")).toBe("http://127.0.0.1:3000");
@@ -8,14 +8,14 @@ it("allows local HTTP and normalizes HTTPS origins", () => {
 });
 
 it.each([
-  ["invalid", "invalidAddress"],
-  ["http://outside.test", "unsupportedProtocol"],
-  ["https://me:password@outside.test", "notOrigin"],
-  ["https://voice.example.org/api", "notOrigin"],
-  ["https://voice.example.org?x=1", "notOrigin"],
-  ["https://voice.example.org#anchor", "notOrigin"],
-] as const)("returns a typed error for %s", (address, kind) => {
-  expect(() => normalizeServerUrl(address)).toThrow(new ServerUrlError(kind));
+  "invalid",
+  "http://outside.test",
+  "https://me:password@outside.test",
+  "https://voice.example.org/api",
+  "https://voice.example.org?x=1",
+  "https://voice.example.org#anchor",
+])("rejects %s", (address) => {
+  expect(() => normalizeServerUrl(address)).toThrow();
 });
 
 it("keeps the security of the server address in a WebSocket address", () => {

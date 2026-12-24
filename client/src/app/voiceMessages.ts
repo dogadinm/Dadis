@@ -1,13 +1,9 @@
-import { NAME_LIMIT, ROOM_LIMIT } from "../shared/validation";
 import { VoiceError, type VoiceErrorKind } from "../voice";
 
 const messages: Record<VoiceErrorKind, string> = {
-  missingFields: "Укажите имя и название комнаты.",
-  nameTooLong: `Имя не должно превышать ${NAME_LIMIT} символов.`,
-  roomTooLong: `Название комнаты не должно превышать ${ROOM_LIMIT} символов.`,
   disconnected: "Связь с комнатой потеряна. Подключитесь снова.",
   network: "Сервер недоступен. Проверьте адрес и подключение.",
-  invalidInput: "Проверьте имя и название комнаты.",
+  invalidInput: "Сервер не понял запрос. Обновите Dadis.",
   accessDenied: "Нет доступа к этой комнате.",
   server: "Сервер не смог обработать запрос. Попробуйте позже.",
   invalidResponse: "Сервер вернул некорректные данные для входа. Проверьте адрес сервера.",

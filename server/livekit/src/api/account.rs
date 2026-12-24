@@ -15,18 +15,18 @@ use dadis_protocol::account::{
 };
 use serde::Serialize;
 
-use super::{Members, text};
+use super::{App, text};
 
-type Friends = State<Arc<Members>>;
+type Friends = State<Arc<App>>;
 type Answer<T> = Result<Private<T>, Failure>;
 
-pub(super) fn routes(members: Arc<Members>) -> Router {
+pub(super) fn routes(app: Arc<App>) -> Router {
     Router::new()
         .route("/v1/account", get(show).post(create).patch(rename))
         .route("/v1/account/key", post(replace_key))
         .route("/v1/session", post(sign_in).delete(sign_out))
         .layer(DefaultBodyLimit::max(1024))
-        .with_state(members)
+        .with_state(app)
 }
 
 /// Answers may contain keys.
@@ -61,13 +61,13 @@ impl IntoResponse for Failure {
 }
 
 /// Let in a computer without an account yet, if it knows the lobby code.
-fn admit(members: &Members, headers: &HeaderMap) -> Result<(), ErrorCode> {
+fn admit(app: &App, headers: &HeaderMap) -> Result<(), ErrorCode> {
     let code = text(headers, header::AUTHORIZATION);
-    if !lobby_key::allowed_bearer(code, members.lobby.key()) {
+    if !lobby_key::allowed_bearer(code, app.lobby.key()) {
         tracing::warn!("отказано во входе: неверный код лобби");
         return Err(ErrorCode::InvalidCode);
     }
-    members.accounts.allow_attempt()
+    app.accounts.allow_attempt()
 }
 
 fn device(headers: &HeaderMap) -> Result<&str, ErrorCode> {
@@ -75,41 +75,41 @@ fn device(headers: &HeaderMap) -> Result<&str, ErrorCode> {
 }
 
 async fn create(
-    State(members): Friends,
+    State(app): Friends,
     headers: HeaderMap,
     Json(AccountName { name }): Json<AccountName>,
 ) -> Answer<SignedIn> {
-    admit(&members, &headers)?;
-    Ok(Private(members.accounts.create(&name)?))
+    admit(&app, &headers)?;
+    Ok(Private(app.accounts.create(&name)?))
 }
 
 async fn sign_in(
-    State(members): Friends,
+    State(app): Friends,
     headers: HeaderMap,
     Json(AccountKey { key }): Json<AccountKey>,
 ) -> Answer<SignedIn> {
-    admit(&members, &headers)?;
-    Ok(Private(members.accounts.sign_in(&key)?))
+    admit(&app, &headers)?;
+    Ok(Private(app.accounts.sign_in(&key)?))
 }
 
-async fn show(State(members): Friends, headers: HeaderMap) -> Answer<Profile> {
-    Ok(Private(members.accounts.find(device(&headers)?)?))
+async fn show(State(app): Friends, headers: HeaderMap) -> Answer<Profile> {
+    Ok(Private(app.accounts.find(device(&headers)?)?))
 }
 
 async fn rename(
-    State(members): Friends,
+    State(app): Friends,
     headers: HeaderMap,
     Json(AccountName { name }): Json<AccountName>,
 ) -> Answer<Profile> {
-    Ok(Private(members.accounts.rename(device(&headers)?, &name)?))
+    Ok(Private(app.accounts.rename(device(&headers)?, &name)?))
 }
 
-async fn replace_key(State(members): Friends, headers: HeaderMap) -> Answer<AccountKey> {
-    let key = members.accounts.replace_key(device(&headers)?)?;
+async fn replace_key(State(app): Friends, headers: HeaderMap) -> Answer<AccountKey> {
+    let key = app.accounts.replace_key(device(&headers)?)?;
     Ok(Private(AccountKey { key }))
 }
 
-async fn sign_out(State(members): Friends, headers: HeaderMap) -> Result<StatusCode, Failure> {
-    members.accounts.sign_out(device(&headers)?)?;
+async fn sign_out(State(app): Friends, headers: HeaderMap) -> Result<StatusCode, Failure> {
+    app.accounts.sign_out(device(&headers)?)?;
     Ok(StatusCode::NO_CONTENT)
 }

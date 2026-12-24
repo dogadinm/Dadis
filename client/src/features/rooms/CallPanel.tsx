@@ -1,6 +1,5 @@
 import { UsersRound } from "lucide-react";
 import { RoomScene } from "./RoomScene";
-import { RoomSwitcher } from "./RoomSwitcher";
 import type { TalkBinding } from "../voice/components/PushToTalkButton";
 import { CallControls } from "../voice/components/CallControls";
 import { ParticipantList } from "../voice/components/ParticipantList";
@@ -16,7 +15,6 @@ interface CallPanelProps {
   onAudio: (deafened: boolean) => void;
   onVolumeChange: (id: string, value: number) => void;
   onRetryPlayback: () => void;
-  onSwitch?: (target: string) => void;
   onLeave: () => void;
 }
 
@@ -29,7 +27,6 @@ export function CallPanel({
   onAudio,
   onVolumeChange,
   onRetryPlayback,
-  onSwitch,
   onLeave,
 }: CallPanelProps) {
   const micOn = isMicEnabled(call);
@@ -71,10 +68,6 @@ export function CallPanel({
           </button>
         </div>
       )}
-      <div className="section-title">
-        <h2>Ваш звонок</h2>
-        {call.members.length > 1 && <span>Нажмите на аватар друга, чтобы изменить громкость</span>}
-      </div>
       <div className="info-cards">
         <div className="info-card">
           <Avatar name={call.name} />
@@ -97,7 +90,6 @@ export function CallPanel({
             <strong title={call.name}>{call.name}</strong>
           </div>
         </div>
-        {onSwitch && <RoomSwitcher room={call.room} disabled={disabled} onSwitch={onSwitch} />}
       </div>
     </div>
   );

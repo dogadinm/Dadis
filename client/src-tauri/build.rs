@@ -18,23 +18,16 @@ fn server_origin(value: &str, allow_local: bool) -> String {
     url.origin().ascii_serialization()
 }
 
-/// The address and lobby code to embed, or empty values for a build without a pinned server.
-/// `isPinnedBuild` in client/src/adapters/platform/pinnedServer.ts repeats this condition.
+/// The address and lobby code to embed. A development build has none, because its page comes from
+/// Vite and uses the local server, see client/src/adapters/platform/dadisServer.ts.
 fn pinned_server() -> (String, String) {
     // The friends build deliberately ships a revocable lobby credential.
     // Never bundle the file itself, the secret of LiveKit, or the key that signs updates.
-    if env::var("PROFILE").as_deref() != Ok("release")
-        || env::var_os("VITE_DADIS_LOCAL_HOST").is_some()
-        || env::var_os("VITE_DADIS_LOCAL_PORT").is_some()
-        || matches!(
-            env::var("VITE_DADIS_VOICE_BACKEND").as_deref(),
-            Ok("livekit" | "vps")
-        )
-    {
+    if env::var("PROFILE").as_deref() != Ok("release") {
         return (String::new(), String::new());
     }
     let (origin, key) = if let Ok(server) = env::var("VITE_DADIS_SERVER_URL") {
-        // A custom target requires its own explicitly provided code.
+        // Another server, as in scripts/dev.ps1, needs its own code.
         (
             server_origin(&server, true),
             env::var("DADIS_DESKTOP_LOBBY_KEY").unwrap_or_default(),
@@ -72,13 +65,7 @@ fn pinned_server() -> (String, String) {
 
 fn main() {
     println!("cargo:rerun-if-changed=../../server/.env.vps");
-    for name in [
-        "DADIS_DESKTOP_LOBBY_KEY",
-        "VITE_DADIS_VOICE_BACKEND",
-        "VITE_DADIS_LOCAL_HOST",
-        "VITE_DADIS_LOCAL_PORT",
-        "VITE_DADIS_SERVER_URL",
-    ] {
+    for name in ["DADIS_DESKTOP_LOBBY_KEY", "VITE_DADIS_SERVER_URL"] {
         println!("cargo:rerun-if-env-changed={name}");
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());

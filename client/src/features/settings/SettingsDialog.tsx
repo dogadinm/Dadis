@@ -1,7 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Activity, AudioLines, SlidersHorizontal, Settings } from "lucide-react";
 import { DialogHeading } from "../../shared/DialogHeading";
-import { normalizeServerUrl, ServerUrlError, type ServerUrlErrorKind } from "../../shared/serverUrl";
 import { isValidNickname, NAME_LIMIT } from "../../shared/validation";
 import type { Account } from "../account/Account";
 import { AccountKey } from "../account/AccountKey";
@@ -13,7 +12,6 @@ import { GeneralPanel } from "./GeneralPanel";
 import { defaultAudio, type AudioSettings, type Accent } from "./SettingsStore";
 
 export interface SettingsChange {
-  server: string;
   accent: Accent;
   audio: AudioSettings;
   // Absent while the nickname cannot be changed here.
@@ -21,40 +19,26 @@ export interface SettingsChange {
 }
 
 interface SettingsDialogProps {
-  server: string;
-  defaultServer: string;
-  pinnedServer?: boolean;
   nickname?: string;
   inCall?: boolean;
   accent: Accent;
-  locked: boolean;
   audio: AudioSettings;
   devices: AudioDevices;
   diagnostics?: Diagnostics;
   globalKey: boolean;
   micOn: boolean;
   disabled: boolean;
-  // Only after signing in, on servers that have accounts.
+  // Only after signing in.
   account?: Account;
   // Returns true, or a message when it can explain the failure better than this dialog.
   onSave: (change: SettingsChange) => Promise<boolean | string>;
 }
 
-const addressErrors: Record<ServerUrlErrorKind, string> = {
-  invalidAddress: "Укажите полный адрес сервера, например https://voice.example.org",
-  unsupportedProtocol: "Для удалённого сервера нужен адрес с https://",
-  notOrigin: "Укажите только адрес сервера и порт без пути и параметров.",
-};
-
 // Holds the drafts of every tab, because a tab loses its own state when another one opens.
 export function SettingsDialog({
-  server,
-  defaultServer,
-  pinnedServer,
   nickname,
   inCall,
   accent,
-  locked,
   audio,
   devices,
   diagnostics,
@@ -65,7 +49,6 @@ export function SettingsDialog({
   onSave,
 }: SettingsDialogProps) {
   const modal = useRef<HTMLDialogElement>(null);
-  const [address, setAddress] = useState(server);
   const [user, setUser] = useState(nickname ?? "");
   const [color, setColor] = useState(accent);
   const [error, setError] = useState("");
@@ -82,7 +65,6 @@ export function SettingsDialog({
     setOpenings((count) => count + 1);
     setTab("general");
     setDraft(audio);
-    setAddress(server);
     setUser(nickname ?? "");
     setColor(accent);
     setError("");
@@ -94,7 +76,6 @@ export function SettingsDialog({
       setDraft(defaultAudio);
       setPreviewId((id) => id + 1);
     } else {
-      if (!locked) setAddress(defaultServer);
       setColor("lilac");
     }
     setError("");
@@ -108,7 +89,6 @@ export function SettingsDialog({
     if (sound) setPreviewId((id) => id + 1);
     try {
       const change = {
-        server: locked ? server : normalizeServerUrl(address),
         accent: color,
         audio: draft,
         nickname: nickname === undefined ? undefined : user.trim(),
@@ -127,13 +107,8 @@ export function SettingsDialog({
             "Не удалось применить настройки звука. Проверьте устройства и подключение к комнате.",
         );
       }
-    } catch (reason) {
-      if (reason instanceof ServerUrlError) setTab("general");
-      setError(
-        reason instanceof ServerUrlError
-          ? addressErrors[reason.kind]
-          : "Не удалось сохранить настройки.",
-      );
+    } catch {
+      setError("Не удалось сохранить настройки.");
     } finally {
       setSaving(false);
     }
@@ -149,7 +124,7 @@ export function SettingsDialog({
         aria-label="Настройки"
         onClick={open}
       >
-        <span>{pinnedServer ? "Настройки" : server.replace(/^https?:\/\//, "")}</span>
+        <span>Настройки</span>
         <Settings size={19} />
       </button>
       <dialog
@@ -201,10 +176,8 @@ export function SettingsDialog({
           ) : (
             <GeneralPanel
               nickname={nickname === undefined ? undefined : user}
-              address={pinnedServer ? undefined : address}
               accent={color}
               inCall={inCall}
-              locked={locked}
               account={
                 account && (
                   <AccountKey
@@ -218,10 +191,6 @@ export function SettingsDialog({
               onNicknameChange={(value) => {
                 setError("");
                 setUser(value);
-              }}
-              onAddressChange={(value) => {
-                setError("");
-                setAddress(value);
               }}
               onAccentChange={setColor}
             />

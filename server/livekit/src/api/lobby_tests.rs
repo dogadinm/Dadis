@@ -38,25 +38,30 @@ impl Drop for Server {
     }
 }
 
-fn router(dir: &Path) -> Router {
+pub(super) const API_KEY: &str = "dadis-test";
+pub(super) const API_SECRET: &str = "synthetic-only-livekit-signing-secret";
+pub(super) const LIVEKIT_URL: &str = "wss://voice.example.test";
+
+/// Another start of a server with the same folder.
+pub(super) fn router(dir: &Path, profile: Profile, api_secret: &str) -> Router {
     routes(Arc::new(Config {
-        profile: Profile::Production,
-        api_key: "dadis-test".into(),
-        api_secret: "synthetic-only-livekit-signing-secret".into(),
-        livekit_url: "wss://voice.example.test".into(),
+        profile,
+        api_key: API_KEY.into(),
+        api_secret: api_secret.into(),
+        livekit_url: LIVEKIT_URL.into(),
         server_addr: String::new(),
         web_dir: None,
-        lobby: Some(LobbyConfig {
+        lobby: LobbyConfig {
             key: KEY.into(),
             data_dir: dir.to_path_buf(),
-        }),
+        },
     }))
     .unwrap()
 }
 
 pub(super) async fn server() -> Server {
     let dir = std::env::temp_dir().join(format!("dadis-lobby-{}", Uuid::new_v4()));
-    let router = router(&dir);
+    let router = router(&dir, Profile::Production, API_SECRET);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let app = router.clone();
@@ -139,8 +144,18 @@ pub(super) async fn send(socket: &mut Socket, message: Value) {
     socket.send(Message::text(text)).await.unwrap();
 }
 
+/// A person who has created a group: the ID of the group and the code of the computer.
+pub(super) async fn with_group(server: &Server, name: &str) -> (String, String) {
+    let (mut socket, code) = join(server, name).await;
+    next(&mut socket).await;
+    send(&mut socket, json!({"type": "create", "name": "da"})).await;
+    let list = next(&mut socket).await;
+    let id = list["groups"][0]["id"].as_str().unwrap();
+    (id.to_owned(), code)
+}
+
 async fn token_status(router: &Router, room: &str, code: Option<&str>) -> StatusCode {
-    let mut request = Request::get(format!("/api/token?room={room}&name=Alex"));
+    let mut request = Request::get(format!("/api/token?room={room}"));
     if let Some(code) = code {
         request = request.header(header::AUTHORIZATION, format!("Bearer {code}"));
     }
@@ -191,7 +206,7 @@ async fn everyone_sees_changes_and_groups_and_accounts_survive_a_restart() {
     b.send(Message::text("ping")).await.unwrap();
     assert_eq!(b.next().await.unwrap().unwrap(), Message::text("pong"));
 
-    let restarted = router(&server.dir);
+    let restarted = router(&server.dir, Profile::Production, API_SECRET);
     assert_eq!(
         token_status(&restarted, id, Some(&code)).await,
         StatusCode::OK
@@ -204,11 +219,8 @@ async fn everyone_sees_changes_and_groups_and_accounts_survive_a_restart() {
 #[tokio::test]
 async fn a_token_needs_an_account_and_an_existing_group() {
     let server = server().await;
-    let (mut socket, code) = join(&server, "Alex").await;
-    next(&mut socket).await;
-    send(&mut socket, json!({"type": "create", "name": "da"})).await;
-    let list = next(&mut socket).await;
-    let id = list["groups"][0]["id"].as_str().unwrap();
+    let (id, code) = with_group(&server, "Alex").await;
+    let id = &id;
     let lobby_code = format!("l1.{KEY}");
     let status = |room, code| token_status(&server.router, room, code);
     assert_eq!(status(id, Some(&code)).await, StatusCode::OK);

@@ -1,4 +1,4 @@
-//! The server of the friends build. `build.rs` embeds its address and lobby code.
+//! The server of this Dadis.exe. `build.rs` embeds its address and lobby code.
 
 #[tauri::command]
 pub(crate) fn server_url() -> &'static str {

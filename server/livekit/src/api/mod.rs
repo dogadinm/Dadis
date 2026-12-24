@@ -26,12 +26,6 @@ mod updates;
 
 struct App {
     config: Arc<Config>,
-    /// Without them the server is open to everyone, which is only for development.
-    members: Option<Arc<Members>>,
-}
-
-/// What only friends with an account may use.
-struct Members {
     lobby: Lobby,
     accounts: Accounts,
 }
@@ -59,27 +53,20 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
         .clone()
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
-    let mut private = Router::new();
-    let mut members = None;
-    if let Some(settings) = &config.lobby {
-        let friends = Arc::new(Members {
-            lobby: Lobby::open(settings)?,
-            accounts: Accounts::open(&settings.data_dir)?,
-        });
-        private = account::routes(friends.clone())
-            .layer(account_cors)
-            .merge(updates::routes(
-                friends.clone(),
-                settings.data_dir.join("updates"),
-            ));
-        members = Some(friends);
-    }
+    let data_dir = &config.lobby.data_dir;
+    let updates = data_dir.join("updates");
+    let app = Arc::new(App {
+        lobby: Lobby::open(&config.lobby)?,
+        accounts: Accounts::open(data_dir)?,
+        config,
+    });
     Ok(Router::new()
         .route("/health", get(async || "ok"))
         .route("/api/token", get(get_token).layer(cors))
         .route("/v1/lobby", get(join_lobby))
-        .with_state(Arc::new(App { config, members }))
-        .merge(private))
+        .with_state(app.clone())
+        .merge(account::routes(app.clone()).route_layer(account_cors))
+        .merge(updates::routes(app, updates)))
 }
 
 /// Open the shared list of groups for a computer that is signed in to an account.
@@ -88,23 +75,19 @@ async fn join_lobby(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    let Some(members) = &app.members else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
     let protocols = text(&headers, header::SEC_WEBSOCKET_PROTOCOL);
     let device = account_key::offered(protocols, PROTOCOL).map(str::to_owned);
-    let Some(device) = device.filter(|device| members.accounts.find(device).is_ok()) else {
+    let Some(device) = device.filter(|device| app.accounts.find(device).is_ok()) else {
         tracing::warn!("отказано во входе в лобби");
         return StatusCode::FORBIDDEN.into_response();
     };
-    let members = Arc::clone(members);
     upgrade
         .protocols([PROTOCOL])
         .max_message_size(4096)
         .on_upgrade(async move |socket| {
             // A failure of the database is not a reason to throw everyone out.
-            let may_stay = || members.accounts.find(&device) != Err(ErrorCode::SignedOut);
-            members.lobby.serve(socket, may_stay).await;
+            let may_stay = || app.accounts.find(&device) != Err(ErrorCode::SignedOut);
+            app.lobby.serve(socket, may_stay).await;
         })
 }
 
@@ -115,11 +98,10 @@ fn text(headers: &HeaderMap, name: header::HeaderName) -> &str {
         .unwrap_or_default()
 }
 
-/// Axum extracts the room and display name from the query string.
+/// Older clients also send a name, but only the one of the account counts.
 #[derive(Deserialize)]
 struct TokenQuery {
     room: String,
-    name: String,
 }
 
 /// The browser needs both the room token and the LiveKit URL.
@@ -132,46 +114,27 @@ struct TokenResponse {
 /// Axum converts a status code and a message into a plain-text error response.
 type ApiError = (StatusCode, String);
 
-/// Issue a LiveKit token for the requested room and display name.
-///
-/// With accounts, only signed-in people may enter, under their own names, and only the groups
-/// that exist.
+/// Issue a LiveKit token for an existing group to a person who is signed in.
 async fn get_token(
     State(app): State<Arc<App>>,
-    Query(q): Query<TokenQuery>,
+    Query(TokenQuery { room }): Query<TokenQuery>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
-    let config = &app.config;
-    let mut person = None;
-    if let Some(members) = &app.members {
-        let device = account_key::bearer(text(&headers, header::AUTHORIZATION));
-        let found = device.map_or(Err(ErrorCode::SignedOut), |key| members.accounts.find(key));
-        person = Some(found.map_err(|code| match code {
-            ErrorCode::Server => internal_error(),
-            _ => {
-                tracing::warn!("отказано в выдаче токена");
-                (StatusCode::FORBIDDEN, "нужно войти".to_string())
-            }
-        })?);
-        if !members.lobby.contains(&q.room).await {
-            return Err((StatusCode::NOT_FOUND, "нет такой группы".to_string()));
+    let device = account_key::bearer(text(&headers, header::AUTHORIZATION));
+    let found = device.map_or(Err(ErrorCode::SignedOut), |key| app.accounts.find(key));
+    let person = found.map_err(|code| match code {
+        ErrorCode::Server => internal_error(),
+        _ => {
+            tracing::warn!("отказано в выдаче токена");
+            (StatusCode::FORBIDDEN, "нужно войти".to_string())
         }
-    }
-
-    let room = q.room.trim();
-    let name = person.as_ref().map_or(q.name.trim(), |person| &person.name);
-    let id = person.as_ref().map_or(name, |person| &person.id);
-
-    // Count Unicode characters so multibyte names use the same limits as ASCII names.
-    if room.is_empty() || name.is_empty() {
-        return Err(bad_request("room и name не должны быть пустыми"));
-    }
-    if room.chars().count() > 64 || name.chars().count() > 32 {
-        return Err(bad_request("слишком длинное имя комнаты или пользователя"));
+    })?;
+    if !app.lobby.contains(&room).await {
+        return Err((StatusCode::NOT_FOUND, "нет такой группы".to_string()));
     }
 
     // Keep signing errors in the server logs and return a generic message to the client.
-    let token = token::create_token(config, room, id, name).map_err(|err| {
+    let token = token::create_token(&app.config, &room, &person).map_err(|err| {
         tracing::error!("не удалось создать токен: {err:#}");
         internal_error()
     })?;
@@ -183,7 +146,7 @@ async fn get_token(
         [(header::CACHE_CONTROL, "no-store")],
         Json(TokenResponse {
             token,
-            url: config.livekit_url.clone(),
+            url: app.config.livekit_url.clone(),
         }),
     ))
 }
@@ -191,10 +154,6 @@ async fn get_token(
 fn internal_error() -> ApiError {
     let message = "внутренняя ошибка".to_string();
     (StatusCode::INTERNAL_SERVER_ERROR, message)
-}
-
-fn bad_request(msg: &str) -> ApiError {
-    (StatusCode::BAD_REQUEST, msg.to_string())
 }
 
 #[cfg(test)]

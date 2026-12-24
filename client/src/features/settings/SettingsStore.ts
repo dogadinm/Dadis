@@ -24,17 +24,12 @@ export function voiceThreshold({ mode, thresholdDb }: AudioSettings) {
 export type Accent = "lilac" | "mint" | "sky";
 
 export interface ClientSettings {
-  server: string;
-  room: string;
-  name: string;
   accent: Accent;
   audio: AudioSettings;
 }
 
 export interface SettingsStore {
   load(): ClientSettings;
-  saveServer(server: string): void;
   saveAudio(audio: AudioSettings): void;
   saveAccent(accent: Accent): void;
-  saveLastRoom(room: string, name: string): void;
 }

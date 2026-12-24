@@ -18,8 +18,8 @@ export interface Account {
   subscribe(listener: () => void): () => void;
   open(): void;
   close(): void;
-  create(name: string, lobbyCode: string): void;
-  signIn(key: string, lobbyCode: string): void;
+  create(name: string): void;
+  signIn(key: string): void;
   // Asks the server whether this computer is still signed in, and under which name.
   check(): void;
   // Both return what went wrong.

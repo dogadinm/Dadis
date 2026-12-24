@@ -19,8 +19,9 @@ const TEST_PROFILE: &str = "WEBVIEW2_USER_DATA_FOLDER";
 fn main() {
     let mut builder = tauri::Builder::default();
     // A shortcut opens the window of Dadis that is already in the tray. Local builds and tests
-    // may run next to the installed app.
-    if !pinned_server::server_url().is_empty() && env::var_os(TEST_PROFILE).is_none() {
+    // may run next to the installed app. Only a server for friends has HTTPS.
+    let for_friends = pinned_server::server_url().starts_with("https://");
+    if for_friends && env::var_os(TEST_PROFILE).is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             tray::restore(app);
         }));

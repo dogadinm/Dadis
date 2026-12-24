@@ -1,16 +1,23 @@
-// The Dadis client with the server for a VPS and a local LiveKit: node vps-client.mjs [--friends]
+// Tests of Dadis with a temporary local server and LiveKit:
+// node run.mjs calls|lobby [--desktop]
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { testDadisClient } from "./lobby-client.mjs";
+import { testCalls } from "./calls.mjs";
+import { testLobby } from "./lobby.mjs";
 import { launchBrowser } from "./support/browser.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const lobbyCode = "local-lobby-".repeat(2);
 const mediaPort = 7880;
+
+const [name, ...options] = process.argv.slice(2);
+const test = { calls: testCalls, lobby: testLobby }[name];
+if (!test || options.some((option) => option !== "--desktop"))
+  throw new Error("Usage: node run.mjs calls|lobby [--desktop]");
 
 async function freePort() {
   const probe = createServer();
@@ -29,15 +36,15 @@ async function answers(url) {
 
 if (await answers(`http://127.0.0.1:${mediaPort}/`))
   throw new Error("Another LiveKit is running. Stop it and retry.");
-execFileSync("cargo", ["build", "--locked", "-p", "dadis-server"], {
-  cwd: root,
-  stdio: "inherit",
-});
+execFileSync(
+  "cargo",
+  ["build", "--locked", "-p", "dadis-server", "--target-dir", "target"],
+  { cwd: root, stdio: "inherit" },
+);
 
 const processes = [];
 async function start(program, args, env, url) {
   const child = spawn(program, args, {
-    // Away from the project, so the local .env is not read.
     cwd: data,
     env: { ...process.env, ...env },
     stdio: "ignore",
@@ -53,8 +60,9 @@ async function start(program, args, env, url) {
 }
 
 const target = path.join(root, "target");
-const data = mkdtempSync(path.join(target, "vps-test-"));
-const port = await freePort();
+const data = mkdtempSync(path.join(target, "server-test-"));
+// Another port than the local server has, so its account in Windows stays.
+const origin = `http://127.0.0.1:${await freePort()}`;
 let browser;
 try {
   await start(
@@ -73,17 +81,21 @@ try {
       LIVEKIT_API_SECRET: "secret",
       DADIS_LOBBY_KEY: lobbyCode,
       DADIS_DATA_DIR: data,
-      SERVER_ADDR: `127.0.0.1:${port}`,
+      SERVER_ADDR: new URL(origin).host,
       WEB_DIR: "",
     },
-    `http://127.0.0.1:${port}/health`,
+    origin + "/health",
   );
-  browser = await launchBrowser();
-  await testDadisClient(
+  browser = await launchBrowser([
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+  ]);
+  await test({
     browser,
-    new URL(`http://127.0.0.1:${port}`),
+    origin,
     lobbyCode,
-  );
+    desktop: options.includes("--desktop"),
+  });
 } finally {
   await browser?.close();
   for (const child of processes) child.kill();
