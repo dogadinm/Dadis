@@ -9,10 +9,23 @@ mod talk_key;
 mod tray;
 mod updates;
 
+use std::env;
+
 use tauri::WebviewWindowBuilder;
 
+/// End-to-end tests use an isolated WebView2 profile.
+const TEST_PROFILE: &str = "WEBVIEW2_USER_DATA_FOLDER";
+
 fn main() {
-    let builder = updates::install(tauri::Builder::default());
+    let mut builder = tauri::Builder::default();
+    // A shortcut opens the window of Dadis that is already in the tray. Local builds and tests
+    // may run next to the installed app.
+    if !pinned_server::worker_url().is_empty() && env::var_os(TEST_PROFILE).is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            tray::restore(app);
+        }));
+    }
+    let builder = updates::install(builder);
     #[cfg(windows)]
     let builder = talk_key::install(builder).invoke_handler(tauri::generate_handler![
         pinned_server::worker_url,
@@ -36,16 +49,15 @@ fn main() {
     ]);
     builder
         .setup(|app| {
-            // Use an isolated WebView2 profile for end-to-end tests when configured.
             let mut window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
-            if let Some(dir) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER") {
+            if let Some(dir) = env::var_os(TEST_PROFILE) {
                 window = window.data_directory(dir.into());
             }
             window.build()?;
             tray::create(app)?;
             Ok(())
         })
-        .on_window_event(tray::hide_minimized)
+        .on_window_event(tray::hide_closed)
         .run(tauri::generate_context!())
         .expect("failed to start Dadis");
 }

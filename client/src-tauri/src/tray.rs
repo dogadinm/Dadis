@@ -1,4 +1,4 @@
-//! The tray icon. A minimized window hides there and the call continues.
+//! The tray icon. A closed window hides there and the call continues.
 use tauri::{
     App, AppHandle, Manager, Window, WindowEvent,
     menu::{Menu, MenuItem},
@@ -35,21 +35,22 @@ pub(crate) fn create(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Only minimize to the tray. Closing the window must end the call.
-pub(crate) fn hide_minimized(window: &Window, event: &WindowEvent) {
-    if matches!(event, WindowEvent::Resized(_)) && window.is_minimized().unwrap_or(false) {
-        // If Explorer cannot locate the tray icon, keep the taskbar button usable.
+/// The close button hides the window, as in other apps for calls. The menu of the icon ends Dadis.
+/// A minimized window stays in the taskbar.
+pub(crate) fn hide_closed(window: &Window, event: &WindowEvent) {
+    if let WindowEvent::CloseRequested { api, .. } = event {
+        // If Explorer cannot locate the tray icon, nobody could open the window again.
         let visible_tray = window
             .app_handle()
             .tray_by_id(ID)
             .and_then(|tray| tray.rect().ok().flatten());
-        if visible_tray.is_some() {
-            let _ = window.hide();
+        if visible_tray.is_some() && window.hide().is_ok() {
+            api.prevent_close();
         }
     }
 }
 
-fn restore(app: &AppHandle) {
+pub(crate) fn restore(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
