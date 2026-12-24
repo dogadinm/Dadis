@@ -14,6 +14,7 @@ import { DesktopTalkShortcut } from "./adapters/platform/DesktopTalkShortcut";
 import { DesktopUpdate } from "./adapters/platform/DesktopUpdate";
 import { LocalSettingsStore } from "./adapters/platform/LocalSettingsStore";
 import { playCallSound } from "./adapters/platform/playCallSound";
+import { reportCall } from "./adapters/platform/reportCall";
 import App from "./app/App";
 import { Diagnostics } from "./features/diagnostics/Diagnostics";
 import { CallSounds } from "./features/voice/CallSounds";
@@ -56,6 +57,7 @@ diagnostics.watchSession(session);
 new CallSounds((sound) => {
   void playCallSound(sound, settingsStore.load().audio.outputId);
 }).watch(session);
+if (isTauri()) reportCall(session);
 
 // Only Dadis.exe can update itself. A local build has no address of updates and finds nothing.
 const update =

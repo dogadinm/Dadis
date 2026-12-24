@@ -22,7 +22,7 @@ client/
       livekit/          вход в комнату на сервере с LiveKit
       platform/         браузер и Windows: устройства, горячая клавиша, настройки, адрес сервера
     shared/             проверки, элементы интерфейса и типы сообщений для всех частей
-  src-tauri/            оболочка Windows: окно, трей, глобальная клавиша
+  src-tauri/            оболочка Windows: окно, трей, память, глобальная клавиша
 server/
   core/                 правила лобби, чата, аккаунтов и доступа без сети и базы данных
   livekit/              сервер Dadis для LiveKit, один и тот же локально и на своём VPS
@@ -64,6 +64,8 @@ scripts/                локальный запуск и сборки
 
 В Windows оболочка `client/src-tauri` управляет окном WebView2, системным треем и горячей клавишей Push-to-Talk. Голос проходит через тот же TypeScript-модуль, что и в браузере. Внутри исполняемого файла нет API-сервера, LiveKit Server или ключа для выпуска токенов.
 
+Почти всю память Dadis занимает WebView2. Когда окно свёрнуто или спрятано в трей, [memory.rs](../client/src-tauri/src/memory.rs) включает его режим экономии, и Windows может сжать эту память или перенести её на диск. Страница продолжает работать и держит связь с лобби, поэтому нужная ей часть скоро возвращается в память. Во время звонка режим выключен, чтобы голос не прерывался. О звонке знает только страница, поэтому о его начале и конце оболочке сообщает [reportCall.ts](../client/src/adapters/platform/reportCall.ts).
+
 ## Где менять клиент
 
 | Задача | Модуль |
@@ -85,7 +87,7 @@ scripts/                локальный запуск и сборки
 | Изменить громкость выше 100% | [engine/playback](../client/src/features/voice/engine/playback/) |
 | Изменить, какой сервер использует сборка | [dadisServer.ts](../client/src/adapters/platform/dadisServer.ts) |
 | Изменить доступ к устройствам, горячие клавиши и хранение настроек | [adapters/platform](../client/src/adapters/platform/) |
-| Изменить окно, трей и глобальную клавишу Windows | [src-tauri/src](../client/src-tauri/src/) |
+| Изменить окно, трей, экономию памяти и глобальную клавишу Windows | [src-tauri/src](../client/src-tauri/src/) |
 | Изменить проверку полей и адреса сервера | [shared](../client/src/shared/) |
 | Изменить общие цвета, кнопки и окна | [styles.css](../client/src/styles.css). Стили отдельных частей лежат рядом с ними |
 | Изменить обновление приложения | [features/update](../client/src/features/update/), [DesktopUpdate](../client/src/adapters/platform/DesktopUpdate.ts) и [updates.rs](../client/src-tauri/src/updates.rs) |

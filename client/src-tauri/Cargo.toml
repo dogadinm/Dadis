@@ -22,4 +22,7 @@ tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-updater = "2.14.1"
 
 [target.'cfg(windows)'.dependencies]
+# The same versions as in wry, which owns the WebView.
+webview2-com = "0.39"
+windows-core = "0.62"
 windows-sys = { version = "0.61.2", features = ["Win32_Security_Credentials", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

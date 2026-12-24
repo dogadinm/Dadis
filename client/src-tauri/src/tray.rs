@@ -5,6 +5,8 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
+use crate::memory;
+
 const ID: &str = "dadis";
 
 pub(crate) fn create(app: &App) -> tauri::Result<()> {
@@ -46,6 +48,7 @@ pub(crate) fn hide_closed(window: &Window, event: &WindowEvent) {
             .and_then(|tray| tray.rect().ok().flatten());
         if visible_tray.is_some() && window.hide().is_ok() {
             api.prevent_close();
+            memory::window_changed(window.app_handle());
         }
     }
 }
@@ -55,5 +58,6 @@ pub(crate) fn restore(app: &AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        memory::window_changed(app);
     }
 }
