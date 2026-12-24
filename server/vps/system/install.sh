@@ -11,6 +11,13 @@ if [[ $(uname -m) != x86_64 ]]; then
   exit 1
 fi
 
+# Older releases have no Caddy package.
+. /etc/os-release
+if [[ $ID != ubuntu ]] || dpkg --compare-versions "$VERSION_ID" lt 24.04; then
+  echo "This script needs Ubuntu 24.04 or newer, but the server runs $PRETTY_NAME." >&2
+  exit 1
+fi
+
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -qy caddy curl iptables-persistent
