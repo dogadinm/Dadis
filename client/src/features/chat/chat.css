@@ -1,0 +1,250 @@
+.chat-panel {
+  height: var(--lobby-height);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #21212f;
+  border: 1px solid var(--line);
+  border-radius: 21px;
+}
+/* The bar of the current call takes the place under the chat. */
+.lobby-content:has(#call-bar) .chat-panel {
+  height: calc(var(--lobby-height) - var(--lobby-foot) - var(--lobby-gap));
+}
+.chat-heading {
+  height: auto;
+  padding: 13px 14px 13px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.chat-heading div {
+  min-width: 0;
+}
+.chat-heading h1 {
+  font-size: 18px;
+  letter-spacing: -0.3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-heading p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-heading button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--muted);
+}
+.chat-heading button:hover {
+  background: #ffffff0d;
+}
+/* A reversed column keeps the newest message in view, also when the height changes. */
+.chat-scroller {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column-reverse;
+}
+.chat-scroller ol {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0 10px;
+}
+.chat-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin: auto;
+  padding: 20px;
+  color: var(--muted);
+}
+.chat-older {
+  display: block;
+  margin: 12px auto 4px;
+  padding: 6px 13px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.chat-older:hover {
+  background: #ffffff0b;
+}
+.chat-day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 20px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-day::before,
+.chat-day::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+.chat-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 0 12px;
+  padding: 7px 20px 3px;
+}
+.chat-row.joined {
+  padding-block: 2px;
+}
+.chat-row:hover,
+.chat-row:focus-within {
+  background: #ffffff07;
+}
+.chat-row .avatar {
+  width: 36px;
+  margin-top: 2px;
+}
+.chat-row time {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-row.joined > time {
+  opacity: 0;
+  text-align: right;
+  line-height: 21px;
+}
+.chat-row.joined:hover > time {
+  opacity: 1;
+}
+.chat-author {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.chat-author strong {
+  font-weight: 740;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.chat-text a {
+  color: var(--accent);
+}
+.chat-row[data-state="sending"] .chat-text {
+  opacity: 0.6;
+}
+.chat-failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--coral);
+}
+.chat-failed button,
+.chat-error button {
+  color: var(--accent);
+  font-size: 13px;
+}
+.chat-remove {
+  position: absolute;
+  top: 2px;
+  right: 14px;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  background: #2d2d3d;
+  opacity: 0;
+}
+.chat-row:hover .chat-remove,
+.chat-remove:focus-visible,
+.chat-remove.asking {
+  opacity: 1;
+}
+.chat-remove:hover,
+.chat-remove.asking {
+  color: var(--coral);
+}
+.chat-error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 20px 0;
+  font-size: 13px;
+  color: var(--coral);
+}
+.chat-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 10px 14px 14px;
+  padding: 5px 5px 5px 14px;
+  border-radius: 14px;
+  background: #15161e;
+}
+.chat-composer:focus-within {
+  outline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.chat-composer textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 132px;
+  padding: 8px 0;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  outline: none;
+  background: none;
+  resize: none;
+  field-sizing: content;
+}
+.chat-composer textarea::placeholder {
+  color: #9896b3;
+}
+.chat-composer button {
+  flex: none;
+  width: 38px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--accent);
+}
+.chat-composer button:hover:enabled {
+  background: #ffffff0d;
+}
+.chat-composer button:disabled {
+  color: #77768c;
+}
+.chat-extra {
+  align-self: center;
+  font-size: 12px;
+  color: var(--coral);
+}
+/* A touch screen has no hover. */
+@media (hover: none) {
+  .chat-remove {
+    opacity: 1;
+    background: none;
+  }
+}
+/* The smallest window must still show the text field and the controls of the call. */
+@media (max-width: 710px) {
+  .lobby-layout:has(.chat-panel) .lobby-identity,
+  .chat-heading p {
+    display: none;
+  }
+  .chat-heading {
+    padding-block: 7px;
+  }
+  .lobby-content:has(#call-bar) .chat-panel {
+    height: calc(var(--lobby-height) - var(--lobby-foot) - var(--lobby-gap) - 22px);
+  }
+}

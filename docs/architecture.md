@@ -10,6 +10,7 @@ client/
     features/           части приложения, у каждой своя папка со стилями и тестами
       account/          первый вход, ключ и его замена
       lobby/            общее лобби и список групп
+      chat/             чат группы
       rooms/            сцена комнаты и панель звонка
       voice/            участники и кнопки звонка, в engine — голосовые движки
       settings/         окно настроек и проверка звука
@@ -17,16 +18,16 @@ client/
       update/           обновление при запуске и кнопка «Обновить»
     voice/              правила звонка без React, браузера и сети
     adapters/           связь с внешним миром
-      dadis/            лобби и аккаунты
+      dadis/            лобби, чат и аккаунты
       livekit/          вход в комнату на сервере с LiveKit
       platform/         браузер и Windows: устройства, горячая клавиша, настройки, адрес сервера
     shared/             проверки, элементы интерфейса и типы сообщений для всех частей
   src-tauri/            оболочка Windows: окно, трей, глобальная клавиша
 server/
-  core/                 правила лобби, аккаунтов и доступа без сети и базы данных
+  core/                 правила лобби, чата, аккаунтов и доступа без сети и базы данных
   livekit/              сервер Dadis для LiveKit, один и тот же локально и на своём VPS
   vps/                  установка этого сервера на VPS одной командой
-shared/protocol/        сообщения лобби и аккаунтов между клиентом и сервером
+shared/protocol/        сообщения лобби, чата и аккаунтов между клиентом и сервером
 tests/voice/            проверки звонка и лобби с синтетическим звуком
 scripts/                локальный запуск и сборки
 ```
@@ -49,9 +50,9 @@ scripts/                локальный запуск и сборки
 
 Звонок передаёт LiveKit по своему протоколу, поэтому эти шаги его не касаются.
 
-Сначала обновите сервер командой `deploy`, потом выпустите приложение командой `release`. Новые поля в событиях старому Dadis.exe не мешают, а незнакомое событие он считает ошибкой и разрывает соединение.
+Сначала обновите сервер командой `deploy`, потом выпустите приложение командой `release`. Новые поля в событиях старому Dadis.exe не мешают, а незнакомое событие он считает ошибкой и разрывает соединение. Поэтому новые события отправляйте только тем, кто о них просит, как это сделано для чата с `chat=1`.
 
-**Часть приложения.** Например, текстовый чат. Если ей нужен сервер, начните с сообщений и правил, как описано выше. Затем создайте папку в `features` с компонентами, стилями и тестами. Рядом опишите интерфейс внешней службы, как `Lobby.ts`. Реализацию положите в `adapters`, подключите её и стили в `main.tsx`, а сам экран — в `App.tsx`.
+**Часть приложения.** Например, [чат](#чат). Если ей нужен сервер, начните с сообщений и правил, как описано выше. Затем создайте папку в `features` с компонентами, стилями и тестами. Рядом опишите интерфейс внешней службы, как `Lobby.ts`. Реализацию положите в `adapters`, подключите её и стили в `main.tsx`, а сам экран — в `App.tsx`.
 
 **Настройку.** Добавьте поле в [SettingsStore](../client/src/features/settings/SettingsStore.ts), чтение и запись в [LocalSettingsStore](../client/src/adapters/platform/LocalSettingsStore.ts) и элемент управления в [GeneralPanel](../client/src/features/settings/GeneralPanel.tsx) или [AudioPanel](../client/src/features/settings/AudioPanel.tsx). Для основных настроек дополните `SettingsChange` и черновик в [SettingsDialog](../client/src/features/settings/SettingsDialog.tsx), включая `open` и `reset`. Сохраняет и применяет изменения `changeSettings` в [App.tsx](../client/src/app/App.tsx). Настройку звука, которая должна сработать прямо в звонке, передаёт в него [applyAudioSettings](../client/src/features/settings/applyAudioSettings.ts).
 
@@ -71,13 +72,14 @@ scripts/                локальный запуск и сборки
 | Собрать экран из входа, лобби, настроек и панели звонка | [app/App.tsx](../client/src/app/App.tsx) |
 | Изменить первый вход и ключ аккаунта | [features/account](../client/src/features/account/), запросы в [DadisAccount](../client/src/adapters/dadis/DadisAccount.ts) |
 | Изменить лобби и управление группами | [features/lobby](../client/src/features/lobby/) |
+| Изменить чат | [features/chat](../client/src/features/chat/), запросы в [DadisChat](../client/src/adapters/dadis/DadisChat.ts) |
 | Изменить сцену и панель звонка | [features/rooms](../client/src/features/rooms/) |
 | Изменить отображение участников и кнопок | [features/voice/components](../client/src/features/voice/components/) |
 | Изменить окно настроек | [features/settings](../client/src/features/settings/) |
 | Изменить звуки входа и выхода | [CallSounds.ts](../client/src/features/voice/CallSounds.ts) решает, когда играть, [playCallSound.ts](../client/src/adapters/platform/playCallSound.ts) задаёт сами ноты |
 | Изменить порядок входа, выхода и управления звуком | [VoiceSession.ts](../client/src/voice/VoiceSession.ts) |
 | Подписать React на состояние звонка | [useVoiceSession.ts](../client/src/features/voice/useVoiceSession.ts) |
-| Изменить обмен с сервером | [DadisLobby](../client/src/adapters/dadis/DadisLobby.ts) для лобби, [DadisAccount](../client/src/adapters/dadis/DadisAccount.ts) для аккаунта, [LiveKitVoiceAccess](../client/src/adapters/livekit/LiveKitVoiceAccess.ts) для входа в звонок |
+| Изменить обмен с сервером | [DadisLobby](../client/src/adapters/dadis/DadisLobby.ts) для лобби, [DadisChat](../client/src/adapters/dadis/DadisChat.ts) для чата, [DadisAccount](../client/src/adapters/dadis/DadisAccount.ts) для аккаунта, [LiveKitVoiceAccess](../client/src/adapters/livekit/LiveKitVoiceAccess.ts) для входа в звонок |
 | Изменить порог и обработку голоса | [engine/activation](../client/src/features/voice/engine/activation/) |
 | Изменить работу с LiveKit: микрофон, воспроизведение, восстановление связи | [engine/livekit](../client/src/features/voice/engine/livekit/) |
 | Изменить громкость выше 100% | [engine/playback](../client/src/features/voice/engine/playback/) |
@@ -88,17 +90,17 @@ scripts/                локальный запуск и сборки
 | Изменить общие цвета, кнопки и окна | [styles.css](../client/src/styles.css). Стили отдельных частей лежат рядом с ними |
 | Изменить обновление приложения | [features/update](../client/src/features/update/), [DesktopUpdate](../client/src/adapters/platform/DesktopUpdate.ts) и [updates.rs](../client/src-tauri/src/updates.rs) |
 | Изменить диагностику приложения | [features/diagnostics](../client/src/features/diagnostics/) |
-| Изменить тексты ошибок | [voiceMessages.ts](../client/src/app/voiceMessages.ts) для звонка, [lobbyMessages.ts](../client/src/features/lobby/lobbyMessages.ts) для лобби, [accountMessages.ts](../client/src/features/account/accountMessages.ts) для аккаунта |
+| Изменить тексты ошибок | [voiceMessages.ts](../client/src/app/voiceMessages.ts) для звонка, [lobbyMessages.ts](../client/src/features/lobby/lobbyMessages.ts) для лобби, [chatMessages.ts](../client/src/features/chat/chatMessages.ts) для чата, [accountMessages.ts](../client/src/features/account/accountMessages.ts) для аккаунта |
 
 Публичный интерфейс голосового модуля определён в [voice/index.ts](../client/src/voice/index.ts). Подключение без React, замена реализаций и правила зависимостей описаны в [руководстве](voice.md).
 
 ## Сервер
 
-[dadis-server](../server/livekit/src/) отвечает за лобби, аккаунты, доступ к звонку и обновления. Голос через него не проходит, его принимает и раздаёт LiveKit.
+[dadis-server](../server/livekit/src/) отвечает за лобби, чат, аккаунты, доступ к звонку и обновления. Голос через него не проходит, его принимает и раздаёт LiveKit.
 
 | Модуль | Ответственность |
 | --- | --- |
-| [dadis-protocol](../shared/protocol/src/lib.rs) | Сообщения лобби `dadis.lobby.v1` и аккаунтов, проверка входящих команд. См. [описание](../shared/protocol/README.md). |
+| [dadis-protocol](../shared/protocol/src/lib.rs) | Сообщения лобби `dadis.lobby.v1`, чата и аккаунтов, проверка входящих команд. См. [описание](../shared/protocol/README.md). |
 | [dadis-core](../server/core/src/) | Правила без обращения к сети, часам, базе данных и генератору ID. |
 | [dadis-server](../server/livekit/src/) | Принимает запросы, хранит данные и выполняет решения ядра. Передаёт ему ID и время. |
 
@@ -109,18 +111,22 @@ scripts/                локальный запуск и сборки
 | [access](../server/core/src/access/) | Подходит ли общий код лобби, как выглядят ключи аккаунта |
 | [account.rs](../server/core/src/account.rs) | Какое имя допустимо и сколько аккаунтов помещается |
 | [lobby.rs](../server/core/src/lobby.rs) | Можно ли создать или удалить группу |
+| [chat.rs](../server/core/src/chat.rs) | Каким может быть текст сообщения |
 | [limits.rs](../server/core/src/limits.rs) | Длина имён и частота сообщений |
 
 Внутри `dadis-server`:
 
 | Файл | Что делает |
 | --- | --- |
-| [api](../server/livekit/src/api/) | HTTP-маршруты: токены LiveKit, лобби, аккаунты и файлы обновлений |
-| [lobby.rs](../server/livekit/src/lobby.rs) | Держит список групп в памяти и в `groups.json`, рассылает изменения |
-| [accounts.rs](../server/livekit/src/accounts.rs) | Хранит людей и их компьютеры в SQLite |
+| [api](../server/livekit/src/api/) | HTTP-маршруты: токены LiveKit, лобби, чат, аккаунты и файлы обновлений |
+| [lobby.rs](../server/livekit/src/lobby.rs) | Держит список групп в памяти, рассылает его изменения и новости чата |
+| [groups.rs](../server/livekit/src/groups.rs) | Хранит группы, в том числе удалённые за последние 30 дней |
+| [chat.rs](../server/livekit/src/chat.rs) | Хранит сообщения и сообщает о новых |
+| [accounts.rs](../server/livekit/src/accounts.rs) | Хранит людей и их компьютеры |
+| [database.rs](../server/livekit/src/database.rs) | Открывает базу SQLite `dadis.db` и обновляет её таблицы |
 | [token.rs](../server/livekit/src/token.rs) | Подписывает токен LiveKit для одной комнаты |
 | [config.rs](../server/livekit/src/config.rs) | Читает и проверяет настройки |
-| [admin.rs](../server/livekit/src/admin.rs) | Команды владельца `users` и `new-key` |
+| [admin.rs](../server/livekit/src/admin.rs) | Команды владельца: `users`, `new-key`, `deleted-groups`, `restore-group` |
 
 Адрес сервера и код лобби попадают в Dadis.exe при сборке, см. [«Адреса и доступ»](#адреса-и-доступ). Установка описана в [инструкции для VPS](vps.md).
 
@@ -137,7 +143,7 @@ scripts/                локальный запуск и сборки
 
 Соединения WebRTC спрятаны внутри SDK LiveKit. [LiveKitPeers](../client/src/features/voice/engine/livekit/LiveKitPeers.ts) достаёт их через внутреннее поле SDK. После обновления `livekit-client` запустите [тест со своим сервером](vps.md#проверить-на-своём-компьютере), он проверяет и статистику.
 
-Приложение хранит данные в памяти до закрытия и никуда их не отправляет. Не передавайте в диагностику имена, названия комнат, коды доступа и SDP.
+Приложение хранит данные в памяти до закрытия и никуда их не отправляет. Не передавайте в диагностику имена, сообщения, названия комнат, коды доступа и SDP.
 
 ## Вход через LiveKit
 
@@ -160,16 +166,34 @@ scripts/                локальный запуск и сборки
 2. Сервер создаёт аккаунт и возвращает оба ключа. Они случайные и не зависят от компьютера. [account_store.rs](../client/src-tauri/src/account_store.rs) хранит их в диспетчере учётных данных Windows отдельно для каждого сервера. Браузер помнит вход только до перезагрузки страницы.
 3. С ключом компьютера клиент открывает лобби и получает токены. Сервер проверяет ключ при подключении и при каждом сигнале связи от клиента, раз в 25 секунд.
 
-На сервере HTTP-маршруты лежат в [api/account.rs](../server/livekit/src/api/account.rs), их формат описан в [OpenAPI](../shared/openapi.yaml). Хранит данные [accounts.rs](../server/livekit/src/accounts.rs) в файле SQLite `dadis.db`.
+На сервере HTTP-маршруты лежат в [api/account.rs](../server/livekit/src/api/account.rs), их формат описан в [OpenAPI](../shared/openapi.yaml). Хранит данные [accounts.rs](../server/livekit/src/accounts.rs) в базе `dadis.db`.
 
 | Таблица | Что внутри |
 | --- | --- |
 | `users` | Постоянный ID, имя, отпечаток ключа для входа, дата создания |
 | `devices` | Чей компьютер, отпечаток его ключа, время последнего визита |
 
-Новую таблицу добавляйте следующим шагом в `migrate`, а в ней храните `users.id`, потому что имя может измениться. Вход по паролю станет ещё одним способом получить ключ компьютера: понадобятся таблица, маршрут и поле на экране входа. Лобби и звонки при этом не изменятся.
+Новую таблицу добавляйте следующим шагом в `migrate` файла [database.rs](../server/livekit/src/database.rs), а в ней храните `users.id`, потому что имя может измениться. Вход по паролю станет ещё одним способом получить ключ компьютера: понадобятся таблица, маршрут и поле на экране входа. Лобби и звонки при этом не изменятся.
 
 Команды владельца `users` и `new-key` выполняет та же программа, см. [admin.rs](../server/livekit/src/admin.rs) и [инструкцию](vps.md#аккаунты).
+
+## Чат
+
+У каждой группы один чат. Входить в звонок для него не нужно, достаточно аккаунта.
+
+1. [DadisChat](../client/src/adapters/dadis/DadisChat.ts) читает последние 50 сообщений по HTTP, а при прокрутке вверх запрашивает более ранние. Так же он отправляет и удаляет сообщения. Маршруты описаны в [OpenAPI](../shared/openapi.yaml).
+2. О новых и удалённых сообщениях сервер сообщает через открытое соединение лобби. Клиент просит об этом параметром `chat=1`. Старым версиям сервер эти события не отправляет.
+3. После обрыва связи клиент снова читает последние сообщения. Если пропущено больше 50, он показывает только их, а остальные загрузит при прокрутке.
+4. ID сообщения придумывает отправитель. Если ответ потерялся и человек нажал «Повторить», сервер узнает ID и не запишет сообщение дважды.
+
+| Таблица | Что внутри |
+| --- | --- |
+| `groups` | ID, название и время удаления, если группу удалили |
+| `messages` | Порядковый номер, группа, ID автора, текст, время |
+
+Удалённую группу [lobby.rs](../server/livekit/src/lobby.rs) через 30 дней стирает из базы вместе с сообщениями. Раз в минуту он же проверяет, не вернул ли владелец группу командой.
+
+Какой чат открыт, знает снимок `Chat`. Пока он открыт, [LobbyView](../client/src/features/lobby/LobbyView.tsx) показывает [ChatPanel](../client/src/features/chat/ChatPanel.tsx) вместо панели звонка, а под ним [CallBar](../client/src/features/rooms/CallBar.tsx). Ссылки Dadis.exe отдаёт браузеру через [links.rs](../client/src-tauri/src/links.rs), открываются только `http` и `https`. В диагностику сообщения не попадают.
 
 ## Обновления
 
@@ -240,7 +264,7 @@ CORS не проверяет права пользователя. Лобби, т
 | Адрес LiveKit | `wss://` или локальный `ws://` на localhost и 127.0.0.1 | Только `wss://` |
 | Ключи LiveKit | Для локального запуска используются тестовые ключи LiveKit | Отдельный ключ и случайный секрет от 32 байт |
 | Код лобби `DADIS_LOBBY_KEY` | Обязателен, в шаблоне `local-lobby-code` | Обязателен, у каждого сервера свой |
-| Папка с аккаунтами и списком групп `DADIS_DATA_DIR` | `data`, в шаблоне `target/local` | `data`, на VPS `/var/lib/dadis` |
+| Папка с базой `DADIS_DATA_DIR` | `data`, в шаблоне `target/local` | `data`, на VPS `/var/lib/dadis` |
 | Раздача веб-клиента по умолчанию | `client/dist` | Выключена |
 
 Если переменная `DADIS_ENV` не задана, используется `development`. Скрипт `scripts/dev.ps1` поддерживает только этот профиль. Он запускает локальный LiveKit с тестовыми ключами. Если в старом `.env` нет кода лобби и папки с данными, скрипт подставляет значения из шаблона.

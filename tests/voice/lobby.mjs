@@ -9,9 +9,12 @@ import {
   groupButton,
   join,
   leave,
+  message,
+  openChat,
   screenshot,
   signIn,
   signOut,
+  write,
 } from "./support/people.mjs";
 import { startSocketProxy } from "./support/socket-proxy.mjs";
 import { serveClient } from "./support/web-client.mjs";
@@ -185,6 +188,100 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await page.click("dialog[open] .close");
   }
 
+  // Everything that happened before somebody came, from a person without a window.
+  async function writeHistory(count) {
+    const call = async (path, code, body) => {
+      const response = await fetch(origin + path, {
+        method: body ? "POST" : "GET",
+        headers: {
+          Authorization: "Bearer " + code,
+          "Content-Type": "application/json",
+        },
+        body: body && JSON.stringify(body),
+      });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const { device } = await call("/v1/account", "l1." + lobbyCode, {
+      name: "Dana",
+    });
+    const code = "u1." + device;
+    // The first message of the lobby is the list of groups.
+    const lobby = new WebSocket(origin.replace("http", "ws") + "/v1/lobby", [
+      "dadis.lobby.v1",
+      code,
+    ]);
+    const { data } = await new Promise((resolve, reject) => {
+      lobby.onmessage = resolve;
+      lobby.onerror = reject;
+    });
+    lobby.close();
+    const [group] = JSON.parse(data).groups;
+    for (let i = 1; i <= count; i++)
+      await call(`/v1/groups/${group.id}/messages`, code, {
+        id: crypto.randomUUID(),
+        text: `История ${i}.`,
+      });
+  }
+
+  // `a` is in a call, `c` only reads and writes.
+  async function checkChat(a, c) {
+    const rows = (page) => page.locator(".chat-row").count();
+    await openChat(c, room);
+    await message(c, "История 55.").waitFor();
+    assert.equal(await rows(c), 50);
+    const scroller = c.locator(".chat-scroller");
+    assert.ok(await message(c, "История 55.").isVisible());
+    assert.equal(await scroller.evaluate((list) => list.scrollTop), 0);
+    await scroller.evaluate((list) => list.scrollTo(0, -list.scrollHeight));
+    await message(c, "История 1.").waitFor();
+    assert.equal(await rows(c), 55);
+
+    await openChat(a, room);
+    await write(a, "Привет! Смотри https://dadis.example.test/a");
+    await message(c, "Привет!").waitFor();
+    assert.equal(
+      await c.getAttribute(".chat-text a", "href"),
+      "https://dadis.example.test/a",
+    );
+    await write(c, "Уже иду");
+    await message(a, "Уже иду").waitFor();
+    // Writing returns to the newest messages.
+    assert.equal(await scroller.evaluate((list) => list.scrollTop), 0);
+    await screenshot(a, "chat-in-call");
+    await screenshot(c, "chat");
+    if (process.env.DADIS_TEST_SCREENSHOTS) {
+      await a.setViewportSize({ width: 410, height: 520 });
+      await screenshot(a, "chat-small");
+      await a.setViewportSize({ width: 850, height: 620 });
+    }
+
+    // The call goes on under the chat.
+    await a.click("#call-bar #mic-btn");
+    await a.waitForSelector('#call-bar #mic-btn[aria-pressed="false"]');
+    await a.click("#call-bar #mic-btn");
+    await a.waitForSelector('#call-bar #mic-btn[aria-pressed="true"]');
+
+    // What was written without a connection appears after it returns.
+    proxy.breakConnection("/v1/lobby", "Charlie");
+    await write(a, "Пока тебя не было");
+    await message(c, "Пока тебя не было").waitFor();
+
+    const unwanted = message(a, "Привет!");
+    await unwanted.hover();
+    await unwanted.locator(".chat-remove").click();
+    await unwanted.locator(".chat-remove").click();
+    await Promise.all(
+      [a, c].map((page) =>
+        message(page, "Привет!").waitFor({ state: "detached" }),
+      ),
+    );
+    await groupButton(a, room).click();
+    await a.waitForSelector("#call-panel");
+    await c.click("#close-chat");
+    await c.waitForSelector("#join-mic");
+  }
+
   async function run(app) {
     const a = await client("Alice");
     const b = await client("Bob", app);
@@ -192,6 +289,7 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await groupButton(b, room).waitFor();
     await Promise.all([assertSilent(a), assertSilent(b)]);
     await screenshot(b, "lobby");
+    await writeHistory(55);
     await join(a, room);
     await b.click(".server-toggle");
     await b.click("#audio-tab");
@@ -246,6 +344,8 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await b.click("#mic-btn");
     await sound(a);
     await checkDiagnostics(b);
+    await checkChat(a, c);
+    await sound(b);
     await b.click(".server-toggle");
     await b.click("#audio-tab");
     await b.click("#mode-ptt");
@@ -283,7 +383,7 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     }
     assert.deepEqual(errors, []);
     console.log(
-      "OK. Three Dadis clients, silent lobby, group sync, muted join, voice activation, sensitivity, deafen, push-to-talk, lobby and voice recovery, active group deletion and logout.",
+      "OK. Three Dadis clients, silent lobby, group sync, muted join, voice activation, sensitivity, deafen, push-to-talk, lobby and voice recovery, chat with history, active group deletion and logout.",
     );
   }
   try {

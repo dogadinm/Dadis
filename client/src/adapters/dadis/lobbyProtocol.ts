@@ -1,5 +1,8 @@
-import type { Group, LobbyErrorCode, LobbyEvent } from "../../shared/protocol.generated";
+import type { ChatMessage, Group, LobbyErrorCode, LobbyEvent } from "../../shared/protocol.generated";
 import { GROUP_LIMIT, hasControlCharacters, NAME_LIMIT } from "../../shared/validation";
+
+// Changes in the chats of all groups.
+export type ChatNews = Extract<LobbyEvent, { type: "message" | "removed" }>;
 
 // The compiler requires this list to match the server's codes exactly.
 const errorCodes: Record<LobbyErrorCode, true> = {
@@ -32,6 +35,19 @@ function isGroup(value: unknown): value is Group {
   );
 }
 
+export function isMessage(value: unknown): value is ChatMessage {
+  if (!value || typeof value !== "object") return false;
+  const { id, number, author, text, sent_at } = value as Partial<ChatMessage>;
+  return (
+    typeof id === "string" &&
+    Number.isSafeInteger(number) &&
+    typeof author?.id === "string" &&
+    typeof author.name === "string" &&
+    typeof text === "string" &&
+    Number.isSafeInteger(sent_at)
+  );
+}
+
 function isErrorCode(value: unknown): value is LobbyErrorCode {
   return typeof value === "string" && Object.hasOwn(errorCodes, value);
 }
@@ -46,7 +62,7 @@ export function parseEvent(data: unknown): LobbyEvent | undefined {
     return;
   }
   if (!message || typeof message !== "object") return;
-  const { type, groups, code } = message;
+  const { type, groups, code, group, id } = message;
   if (
     type === "groups" &&
     Array.isArray(groups) &&
@@ -57,4 +73,7 @@ export function parseEvent(data: unknown): LobbyEvent | undefined {
     return { type, groups: groups.map(({ id, name }) => ({ id, name })) };
   }
   if (type === "error" && isErrorCode(code)) return { type, code };
+  if (typeof group !== "string") return;
+  if (type === "message" && isMessage(message.message)) return { type, group, message: message.message };
+  if (type === "removed" && typeof id === "string") return { type, group, id };
 }

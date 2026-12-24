@@ -2,7 +2,7 @@ import type { Lobby, LobbyError, LobbySnapshot } from "../../features/lobby/Lobb
 import { LOBBY_PROTOCOL, type LobbyCommand } from "../../shared/protocol.generated";
 import { ReconnectPolicy } from "../../shared/ReconnectPolicy";
 import { normalizeServerUrl, socketUrl } from "../../shared/serverUrl";
-import { isValidName, parseEvent } from "./lobbyProtocol";
+import { isValidName, parseEvent, type ChatNews } from "./lobbyProtocol";
 
 const initialTimeout = 15_000;
 const heartbeat = 25_000;
@@ -11,6 +11,7 @@ const offline: LobbySnapshot = { phase: "offline", groups: [], error: null };
 export class DadisLobby implements Lobby {
   private readonly origin: string;
   private readonly listeners = new Set<() => void>();
+  private readonly chatListeners = new Set<(news: ChatNews) => void>();
   private readonly reconnect = new ReconnectPolicy();
   private state = offline;
   private socket?: WebSocket;
@@ -34,6 +35,11 @@ export class DadisLobby implements Lobby {
     };
   };
 
+  // For the chat, which has no connection of its own.
+  watchChat = (listener: (news: ChatNews) => void) => {
+    this.chatListeners.add(listener);
+  };
+
   connect = (name: string) => {
     if (this.state.phase !== "offline") return;
     const user = name.trim();
@@ -41,7 +47,9 @@ export class DadisLobby implements Lobby {
     const token = this.deviceToken();
     if (!token) return this.stop("signed_out");
 
-    this.#access = { url: socketUrl(this.origin, "/v1/lobby", { name: user }), token };
+    // Without `chat` the server hides its events, which older clients do not know.
+    const url = socketUrl(this.origin, "/v1/lobby", { name: user, chat: "1" });
+    this.#access = { url, token };
     this.update({ ...offline, phase: "connecting" });
     this.open();
   };
@@ -93,6 +101,10 @@ export class DadisLobby implements Lobby {
       if (event.type === "error") {
         if (this.state.phase !== "online") return this.stop(event.code);
         return this.update({ ...this.state, error: event.code });
+      }
+      if (event.type !== "groups") {
+        for (const listener of this.chatListeners) listener(event);
+        return;
       }
       // Only a valid group list confirms admission, including on reconnect.
       if (this.state.phase !== "online") this.reconnect.connected();

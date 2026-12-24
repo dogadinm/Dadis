@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 import { VoiceSession, type RoomAccessProvider, type VoiceEngine } from "../../voice";
 import { useVoiceSession } from "../voice/useVoiceSession";
+import { fakeChat } from "../chat/fakeChat";
 import type { Lobby, LobbySnapshot } from "./Lobby";
 import { LobbyView } from "./LobbyView";
 
@@ -38,6 +39,7 @@ function fakeLobby(initial: Partial<LobbySnapshot>) {
 }
 
 function setup(initial: Partial<LobbySnapshot> = {}) {
+  const chat = fakeChat();
   const { lobby, update } = fakeLobby(initial);
   const request = vi.fn<RoomAccessProvider["request"]>(async (room, name) => ({
     room,
@@ -81,6 +83,7 @@ function setup(initial: Partial<LobbySnapshot> = {}) {
       <LobbyView
         lobby={lobby}
         state={state}
+        chat={chat}
         session={session}
         voice={voice}
         name={name}
@@ -89,6 +92,7 @@ function setup(initial: Partial<LobbySnapshot> = {}) {
         onJoin={async (id, micEnabled, accessCode) => {
           await session.join(id, name, { micEnabled, accessCode });
         }}
+        callBar={voice.call && <p>Под чатом: {voice.call.room}</p>}
       >
         {voice.call && <p>Звонок: {voice.call.room}</p>}
       </LobbyView>
@@ -96,7 +100,7 @@ function setup(initial: Partial<LobbySnapshot> = {}) {
   }
 
   const { unmount } = render(<Owner />);
-  return { lobby, update, request, join, leave, session, unmount };
+  return { lobby, chat, update, request, join, leave, session, unmount };
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -198,4 +202,31 @@ it("starts no call when unmounted while leaving the previous one", async () => {
   await resume();
   expect(request).toHaveBeenCalledOnce();
   expect(session.getSnapshot().phase).toBe("disconnected");
+});
+
+it("opens the chat of any group without touching the call and closes it on the way back", async () => {
+  const { chat, session, request } = setup();
+  await press("Чат группы «Музыка»");
+  expect(chat.open).toHaveBeenLastCalledWith("music");
+  expect(screen.getByRole("heading", { name: "Музыка" })).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
+
+  await enterGames();
+  expect(screen.queryByLabelText("Сообщение")).toBeNull();
+  await press("Чат группы «Музыка»");
+  expect(screen.getByText("Под чатом: games")).toBeTruthy();
+  expect(session.getSnapshot().phase).toBe("connected");
+  await press("Игры");
+  expect(screen.getByText("Звонок: games")).toBeTruthy();
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it("closes the chat of a deleted group but keeps it while the lobby reconnects", async () => {
+  const { chat, update } = setup();
+  await press("Чат группы «Музыка»");
+  update({ phase: "reconnecting" });
+  expect(screen.getByRole("heading", { name: "Музыка" })).toBeTruthy();
+  update({ phase: "online", groups: [games] });
+  expect(chat.close).toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "Лобби" })).toBeTruthy();
 });

@@ -1,9 +1,12 @@
-//! Dadis with LiveKit: signs room tokens, keeps the shared lobby and the accounts. It can also serve the web
+//! Dadis with LiveKit: signs room tokens, keeps the shared lobby, the chats and the accounts. It can also serve the web
 //! client. The same program runs on the computer of a developer and on a rented server.
 mod accounts;
 mod admin;
 mod api;
+mod chat;
 mod config;
+mod database;
+mod groups;
 mod lobby;
 mod token;
 
@@ -35,6 +38,10 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("Сервер запущен: http://{}", listener.local_addr()?);
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+fn now() -> i64 {
+    (now_ms() / 1000) as i64
 }
 
 fn now_ms() -> u64 {

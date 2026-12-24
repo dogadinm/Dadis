@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { isTauri } from "@tauri-apps/api/core";
 import { lobbyToken } from "./adapters/dadis/accessCodes";
 import { DadisAccount } from "./adapters/dadis/DadisAccount";
+import { DadisChat } from "./adapters/dadis/DadisChat";
 import { DadisLobby } from "./adapters/dadis/DadisLobby";
 import { LiveKitVoiceAccess } from "./adapters/livekit/LiveKitVoiceAccess";
 import { createAccountStore } from "./adapters/platform/accountStore";
@@ -28,6 +29,7 @@ import "./features/voice/components/voice.css";
 import "./features/settings/settings.css";
 import "./features/settings/audio.css";
 import "./features/lobby/lobby.css";
+import "./features/chat/chat.css";
 import "./features/account/account.css";
 import "./features/diagnostics/diagnostics.css";
 import "./features/update/update.css";
@@ -43,6 +45,7 @@ const settingsStore = new LocalSettingsStore();
 const server = await findServer();
 const account = new DadisAccount(server.url, createAccountStore(), server.lobbyCode);
 const lobby = new DadisLobby(server.url, account.token);
+const chat = new DadisChat(server.url, account.token, lobby);
 const session = new VoiceSession({
   access: new LiveKitVoiceAccess(server.url),
   createEngine: (events) => new LiveKitEngine(events, settingsStore, diagnostics),
@@ -81,6 +84,7 @@ createRoot(document.getElementById("root")!).render(
     <App
       account={account}
       lobby={lobby}
+      chat={chat}
       session={session}
       diagnostics={diagnostics}
       devices={devices}

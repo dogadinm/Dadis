@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { AudioLines, House, Plus, Trash2, Volume2 } from "lucide-react";
+import { AudioLines, House, MessageSquare, Plus, Trash2, Volume2 } from "lucide-react";
 import { Avatar } from "../../shared/Avatar";
 import { GroupDialog, type GroupDialogHandle } from "./GroupDialog";
 import type { Group } from "./Lobby";
@@ -8,9 +8,12 @@ interface GroupSidebarProps {
   name: string;
   groups: readonly Group[];
   active?: string;
+  // The group whose chat is open.
+  chat?: string;
   offline: boolean;
   switching: boolean;
   onSelect: (group: Group) => void;
+  onChat: (group: Group) => void;
   onHome: () => void;
   onCreate: (name: string) => void;
   onDelete: (id: string) => void;
@@ -20,9 +23,11 @@ export function GroupSidebar({
   name,
   groups,
   active,
+  chat,
   offline,
   switching,
   onSelect,
+  onChat,
   onHome,
   onCreate,
   onDelete,
@@ -32,7 +37,7 @@ export function GroupSidebar({
     <aside className="group-sidebar" aria-label="Голосовые группы">
       <button
         className="group-link lobby-home"
-        aria-current={!active ? "page" : undefined}
+        aria-current={!active && !chat ? "page" : undefined}
         onClick={onHome}
       >
         <House size={18} />
@@ -65,6 +70,15 @@ export function GroupSidebar({
               >
                 {current ? <AudioLines size={17} /> : <Volume2 size={17} />}
                 <span>{group.name}</span>
+              </button>
+              <button
+                className="open-chat"
+                title="Чат группы"
+                aria-label={`Чат группы «${group.name}»`}
+                aria-pressed={chat === group.id}
+                onClick={() => onChat(group)}
+              >
+                <MessageSquare size={16} />
               </button>
               <button
                 className="remove-group"

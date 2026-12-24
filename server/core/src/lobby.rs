@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use crate::limits::{self, NAME_LIMIT, field};
 
 /// Older clients refuse a longer list, see `GROUP_LIMIT` in client/src/shared/validation.ts.
-const GROUP_LIMIT: usize = 32;
+pub const GROUP_LIMIT: usize = 32;
+/// How long the owner of the server can bring a deleted group back.
+pub const HIDDEN_DAYS: u32 = 30;
 
 /// How much one client has sent lately. The host keeps it between messages.
 #[derive(Serialize, Deserialize, Default)]
@@ -20,9 +22,24 @@ impl Visitor {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize, Default)]
+/// The visible groups in their order.
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(transparent)]
 pub struct Groups(Vec<Group>);
+
+/// What the host has to save after a command.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Change {
+    Created(Group),
+    /// The group is only hidden at first, see `HIDDEN_DAYS`.
+    Deleted(String),
+}
+
+impl From<Vec<Group>> for Groups {
+    fn from(groups: Vec<Group>) -> Self {
+        Self(groups)
+    }
+}
 
 impl Groups {
     pub fn list(&self) -> &[Group] {
@@ -33,27 +50,19 @@ impl Groups {
         self.0.iter().any(|group| group.id == id)
     }
 
-    /// Return the ID of the voice room that must be closed, if any.
     pub fn apply(
         &mut self,
         command: Command,
         new_id: impl FnOnce() -> String,
-    ) -> Result<Option<String>, ErrorCode> {
+    ) -> Result<Change, ErrorCode> {
         match command {
             Command::Create { name } => {
-                let name = field(&name, NAME_LIMIT).ok_or(ErrorCode::InvalidName)?;
-                let folded = name.to_lowercase();
-                if self.0.iter().any(|g| g.name.to_lowercase() == folded) {
-                    return Err(ErrorCode::Duplicate);
-                }
-                if self.0.len() >= GROUP_LIMIT {
-                    return Err(ErrorCode::Limit);
-                }
-                self.0.push(Group {
+                let group = Group {
+                    name: self.free_name(&name)?,
                     id: new_id(),
-                    name: name.to_owned(),
-                });
-                Ok(None)
+                };
+                self.0.push(group.clone());
+                Ok(Change::Created(group))
             }
             Command::Delete { id } => {
                 let index = self
@@ -62,9 +71,22 @@ impl Groups {
                     .position(|g| g.id == id)
                     .ok_or(ErrorCode::Missing)?;
                 self.0.remove(index);
-                Ok(Some(id))
+                Ok(Change::Deleted(id))
             }
         }
+    }
+
+    /// The name for one more group, if it is valid, not taken and there is room for the group.
+    pub fn free_name(&self, wanted: &str) -> Result<String, ErrorCode> {
+        let name = field(wanted, NAME_LIMIT).ok_or(ErrorCode::InvalidName)?;
+        let folded = name.to_lowercase();
+        if self.0.iter().any(|g| g.name.to_lowercase() == folded) {
+            return Err(ErrorCode::Duplicate);
+        }
+        if self.0.len() >= GROUP_LIMIT {
+            return Err(ErrorCode::Limit);
+        }
+        Ok(name.to_owned())
     }
 }
 
@@ -91,7 +113,11 @@ mod tests {
         };
         let delete = |id: &str| Command::Delete { id: id.to_owned() };
         let id = || "test-id".to_owned();
-        assert_eq!(groups.apply(create(" Друзья "), id), Ok(None));
+        let created = Change::Created(Group {
+            id: id(),
+            name: "Друзья".to_owned(),
+        });
+        assert_eq!(groups.apply(create(" Друзья "), id), Ok(created));
         assert_eq!(groups.0[0].name, "Друзья");
         assert_eq!(
             groups.apply(create("ДРУЗЬЯ"), id),
@@ -102,24 +128,22 @@ mod tests {
         }
         assert_eq!(groups.apply(delete("Друзья"), id), Err(ErrorCode::Missing));
         assert!(groups.contains("test-id"));
-        assert_eq!(groups.apply(delete("test-id"), id), Ok(Some(id())));
+        assert_eq!(
+            groups.apply(delete("test-id"), id),
+            Ok(Change::Deleted(id()))
+        );
         assert!(!groups.contains("test-id"));
-        assert_eq!(groups.apply(create(&"🎧".repeat(32)), id), Ok(None));
+        assert!(groups.apply(create(&"🎧".repeat(32)), id).is_ok());
     }
 
     #[test]
     fn limits_number_of_groups() {
         let mut groups = Groups::default();
         for index in 0..GROUP_LIMIT {
-            assert_eq!(
-                groups.apply(
-                    Command::Create {
-                        name: index.to_string()
-                    },
-                    || index.to_string()
-                ),
-                Ok(None)
-            );
+            let command = Command::Create {
+                name: index.to_string(),
+            };
+            assert!(groups.apply(command, || index.to_string()).is_ok());
         }
         assert_eq!(
             groups.apply(

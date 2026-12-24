@@ -6,7 +6,7 @@ import { ParticipantList } from "../voice/components/ParticipantList";
 import { Avatar } from "../../shared/Avatar";
 import { isMicEnabled, type VoiceCall } from "../../voice";
 
-interface CallPanelProps {
+export interface CallPanelProps {
   talk?: TalkBinding;
   call: VoiceCall;
   busy: boolean;

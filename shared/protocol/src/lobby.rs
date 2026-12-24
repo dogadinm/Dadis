@@ -1,6 +1,8 @@
 //! Messages of the shared, voice-free lobby.
 use serde::{Deserialize, Serialize};
 
+use crate::chat::ChatMessage;
+
 pub const PROTOCOL: &str = "dadis.lobby.v1";
 const MAX_BYTES: usize = 1024;
 
@@ -19,12 +21,27 @@ pub enum Command {
     Delete { id: String },
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "LobbyEvent"))]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Event {
-    Groups { groups: Vec<Group> },
-    Error { code: ErrorCode },
+    Groups {
+        groups: Vec<Group>,
+    },
+    Error {
+        code: ErrorCode,
+    },
+    /// A new message in the chat of a group. Only clients that ask for the chat get this and
+    /// `Removed`, because older ones disconnect on an unknown event.
+    Message {
+        group: String,
+        message: ChatMessage,
+    },
+    /// The author has deleted a message.
+    Removed {
+        group: String,
+        id: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -50,6 +67,7 @@ pub fn parse(message: &str) -> Option<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::account::Profile;
 
     #[test]
     fn accepts_only_known_commands_and_fields_within_the_limit() {
@@ -90,6 +108,29 @@ mod tests {
                     code: ErrorCode::InvalidName,
                 },
                 r#"{"type":"error","code":"invalid_name"}"#,
+            ),
+            (
+                Event::Message {
+                    group: "1".into(),
+                    message: ChatMessage {
+                        id: "2".into(),
+                        number: 3,
+                        author: Profile {
+                            id: "4".into(),
+                            name: "Вася".into(),
+                        },
+                        text: "Привет".into(),
+                        sent_at: 5,
+                    },
+                },
+                r#"{"type":"message","group":"1","message":{"id":"2","number":3,"author":{"id":"4","name":"Вася"},"text":"Привет","sent_at":5}}"#,
+            ),
+            (
+                Event::Removed {
+                    group: "1".into(),
+                    id: "2".into(),
+                },
+                r#"{"type":"removed","group":"1","id":"2"}"#,
             ),
         ] {
             assert_eq!(serde_json::to_string(&event).unwrap(), wire);

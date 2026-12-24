@@ -3,6 +3,7 @@
 
 #[cfg(windows)]
 mod account_store;
+mod links;
 mod pinned_server;
 #[cfg(windows)]
 mod talk_key;
@@ -48,7 +49,8 @@ fn main() {
     ]);
     builder
         .setup(|app| {
-            let mut window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+            let mut window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                .on_new_window(links::open);
             if let Some(dir) = env::var_os(TEST_PROFILE) {
                 window = window.data_directory(dir.into());
             }

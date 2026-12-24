@@ -59,7 +59,8 @@ export function GroupDialog({ ref, groups, offline, onCreate, onDelete }: GroupD
           <p>
             {valid ? (
               <>
-                Группа «<strong>{target.name}</strong>» исчезнет у всех. Текущий звонок в ней завершится.
+                Группа «<strong>{target.name}</strong>» исчезнет у всех вместе с чатом. Текущий звонок в
+                ней завершится.
               </>
             ) : (
               "Эту группу уже удалили."

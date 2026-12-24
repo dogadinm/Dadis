@@ -1,53 +1,29 @@
 //! Who is who. The rest of the server asks only one question here: whose device key is this?
 //! The rules are in `dadis_core`, this file keeps people and their computers in SQLite.
-use std::{
-    fs,
-    path::Path,
-    sync::{Mutex, MutexGuard, PoisonError},
-    time::Duration,
-};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use anyhow::{Context, bail};
 use dadis_core::{
     access::account_key::{device_key, digest, parse_sign_in_key, sign_in_key},
     account::{Name, USER_LIMIT, name},
     lobby::Visitor,
 };
 use dadis_protocol::account::{ErrorCode, Profile, SignedIn};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, ffi, params};
+use rusqlite::{OptionalExtension, Transaction, ffi, params};
 use uuid::Uuid;
 
-use crate::now_ms;
-
-const FILE: &str = "dadis.db";
-
-/// Tables of later versions are added as further steps, see `migrate`.
-const VERSION_1: &str = "
-CREATE TABLE users (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    folded_name TEXT NOT NULL UNIQUE,
-    key_digest BLOB NOT NULL UNIQUE,
-    created_at INTEGER NOT NULL
-) STRICT;
-CREATE TABLE devices (
-    id INTEGER PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    key_digest BLOB NOT NULL UNIQUE,
-    seen_at INTEGER NOT NULL
-) STRICT;
-CREATE INDEX devices_of_user ON devices (user_id);
-PRAGMA user_version = 1;
-";
+use crate::{
+    database::{self, Database},
+    now, now_ms,
+};
 
 /// How often the last visit is written down, in seconds.
 const VISIT_STEP: i64 = 60 * 60;
 
 type Answer<T> = Result<T, ErrorCode>;
+type Problem = database::Problem<ErrorCode>;
 
 pub struct Accounts {
-    // Every query takes well under a millisecond, so one connection serves everyone.
-    db: Mutex<Connection>,
+    db: Arc<Database>,
     /// Attempts of all visitors together. Behind the proxy they share one address.
     attempts: Mutex<Visitor>,
 }
@@ -61,31 +37,16 @@ pub struct Summary {
 }
 
 impl Accounts {
-    pub fn open(dir: &Path) -> anyhow::Result<Self> {
-        fs::create_dir_all(dir).context("Не удалось создать DADIS_DATA_DIR")?;
-        Self::start(Connection::open(dir.join(FILE)))
-    }
-
-    /// For commands that run next to the server. They must not create a file it cannot write.
-    pub fn open_existing(dir: &Path) -> anyhow::Result<Self> {
-        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        Self::start(Connection::open_with_flags(dir.join(FILE), flags))
-    }
-
-    fn start(db: rusqlite::Result<Connection>) -> anyhow::Result<Self> {
-        let mut db = db.context("Не удалось открыть базу dadis.db")?;
-        db.busy_timeout(Duration::from_secs(5))?;
-        db.pragma_update(None, "foreign_keys", true)?;
-        migrate(&mut db).context("Не удалось подготовить базу dadis.db")?;
-        Ok(Self {
-            db: Mutex::new(db),
+    pub fn new(db: Arc<Database>) -> Self {
+        Self {
+            db,
             attempts: Mutex::default(),
-        })
+        }
     }
 
     /// Count one more attempt to create an account or to guess a key.
     pub fn allow_attempt(&self) -> Answer<()> {
-        let mut attempts = lock(&self.attempts);
+        let mut attempts = self.attempts.lock().unwrap_or_else(PoisonError::into_inner);
         match attempts.allow_message(now_ms()) {
             true => Ok(()),
             false => Err(ErrorCode::RateLimited),
@@ -96,7 +57,7 @@ impl Accounts {
         let wanted = name(wanted).ok_or(ErrorCode::InvalidName)?;
         let id = Uuid::new_v4().to_string();
         let key = sign_in_key(random()?);
-        self.change(|db| {
+        self.db.change(|db| {
             let count: u32 = db.query_row("SELECT count(*) FROM users", [], |row| row.get(0))?;
             if count >= USER_LIMIT {
                 return Err(ErrorCode::Limit.into());
@@ -123,7 +84,7 @@ impl Accounts {
     /// Open an existing account on one more computer.
     pub fn sign_in(&self, typed: &str) -> Answer<SignedIn> {
         let key = parse_sign_in_key(typed).ok_or(ErrorCode::InvalidKey)?;
-        self.change(|db| {
+        self.db.change(|db| {
             let profile = db
                 .query_row(
                     "SELECT id, name FROM users WHERE key_digest = ?1",
@@ -144,7 +105,7 @@ impl Accounts {
     /// The person behind a device key.
     pub fn find(&self, device: &str) -> Answer<Profile> {
         let now = now();
-        self.change(|db| {
+        self.db.change(|db| {
             let (person, seen) = db
                 .query_row(
                     "SELECT users.id, users.name, devices.seen_at
@@ -168,7 +129,7 @@ impl Accounts {
     pub fn rename(&self, device: &str, wanted: &str) -> Answer<Profile> {
         let Name { text, folded } = name(wanted).ok_or(ErrorCode::InvalidName)?;
         let person = self.find(device)?;
-        self.change(|db| {
+        self.db.change(|db| {
             db.execute(
                 "UPDATE users SET name = ?1, folded_name = ?2 WHERE id = ?3",
                 params![text, folded, person.id],
@@ -185,7 +146,7 @@ impl Accounts {
     pub fn replace_key(&self, device: &str) -> Answer<String> {
         let person = self.find(device)?;
         let key = sign_in_key(random()?);
-        self.change(|db| {
+        self.db.change(|db| {
             set_key(db, &person.id, &key)?;
             db.execute(
                 "DELETE FROM devices WHERE user_id = ?1 AND key_digest <> ?2",
@@ -197,7 +158,7 @@ impl Accounts {
     }
 
     pub fn sign_out(&self, device: &str) -> Answer<()> {
-        self.change(|db| {
+        self.db.change(|db| {
             db.execute(
                 "DELETE FROM devices WHERE key_digest = ?1",
                 [digest(device)],
@@ -213,7 +174,7 @@ impl Accounts {
             return Ok(None);
         };
         let key = sign_in_key(random().map_err(|_| anyhow::anyhow!("Нет случайных чисел"))?);
-        let mut db = lock(&self.db);
+        let mut db = self.db.lock();
         let step = db.transaction()?;
         let id: Option<String> = step
             .query_row(
@@ -232,7 +193,7 @@ impl Accounts {
     }
 
     pub fn list(&self) -> anyhow::Result<Vec<Summary>> {
-        let db = lock(&self.db);
+        let db = self.db.lock();
         let mut query = db.prepare(
             "SELECT name, strftime('%d.%m.%Y', created_at, 'unixepoch'),
                     ifnull(strftime('%d.%m.%Y', max(seen_at), 'unixepoch'), '—'), count(devices.id)
@@ -249,41 +210,6 @@ impl Accounts {
         })?;
         Ok(people.collect::<Result<_, _>>()?)
     }
-
-    /// Do everything in `work` or nothing.
-    fn change<T>(&self, work: impl FnOnce(&Transaction) -> Result<T, Problem>) -> Answer<T> {
-        let mut db = lock(&self.db);
-        let result = db.transaction().map_err(Problem::from).and_then(|step| {
-            let value = work(&step)?;
-            step.commit()?;
-            Ok(value)
-        });
-        result.map_err(|problem| match problem {
-            Problem::Refused(code) => code,
-            Problem::Database(error) => {
-                // Errors of SQLite describe the query, never its values.
-                tracing::error!("ошибка базы пользователей: {error}");
-                ErrorCode::Server
-            }
-        })
-    }
-}
-
-enum Problem {
-    Refused(ErrorCode),
-    Database(rusqlite::Error),
-}
-
-impl From<ErrorCode> for Problem {
-    fn from(code: ErrorCode) -> Self {
-        Self::Refused(code)
-    }
-}
-
-impl From<rusqlite::Error> for Problem {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error)
-    }
 }
 
 /// The name is the only value here that can repeat.
@@ -292,17 +218,6 @@ fn taken(error: rusqlite::Error) -> Problem {
         Some(ffi::ErrorCode::ConstraintViolation) => ErrorCode::NameTaken.into(),
         _ => error.into(),
     }
-}
-
-fn migrate(db: &mut Connection) -> anyhow::Result<()> {
-    let step = db.transaction()?;
-    let version: u32 = step.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    match version {
-        0 => step.execute_batch(VERSION_1)?,
-        1 => {}
-        _ => bail!("База создана более новой версией сервера"),
-    }
-    Ok(step.commit()?)
 }
 
 fn add_device(db: &Transaction, user_id: &str) -> Result<String, Problem> {
@@ -337,21 +252,12 @@ fn random<const N: usize>() -> Answer<[u8; N]> {
     Ok(bytes)
 }
 
-fn now() -> i64 {
-    (now_ms() / 1000) as i64
-}
-
-/// A panic elsewhere cannot leave half of a change: SQLite rolls it back.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn accounts() -> Accounts {
-        Accounts::start(Connection::open_in_memory()).unwrap()
+        Accounts::new(Database::in_memory())
     }
 
     #[test]
@@ -428,7 +334,7 @@ mod tests {
     fn the_database_holds_no_usable_keys() {
         let accounts = accounts();
         let person = accounts.create("Вася").unwrap();
-        let db = lock(&accounts.db);
+        let db = accounts.db.lock();
         let stored: Vec<u8> = db
             .query_row("SELECT key_digest FROM users", [], |row| row.get(0))
             .unwrap();
@@ -436,17 +342,10 @@ mod tests {
     }
 
     #[test]
-    fn a_database_from_the_future_is_left_alone() {
-        let db = Connection::open_in_memory().unwrap();
-        db.pragma_update(None, "user_version", 2).unwrap();
-        assert!(Accounts::start(Ok(db)).is_err());
-    }
-
-    #[test]
     fn the_number_of_accounts_and_attempts_is_limited() {
         let accounts = accounts();
         {
-            let db = lock(&accounts.db);
+            let db = accounts.db.lock();
             for index in 0..USER_LIMIT {
                 db.execute(
                     "INSERT INTO users VALUES (?1, ?1, ?1, ?2, 0)",

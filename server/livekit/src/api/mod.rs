@@ -1,6 +1,6 @@
-//! HTTP routes: accounts, the lobby, room tokens and updates, independent of static file hosting.
+//! HTTP routes: accounts, the lobby, chats, room tokens and updates, independent of static file hosting.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -10,24 +10,34 @@ use axum::{
     routing::get,
 };
 use dadis_core::access::account_key;
-use dadis_protocol::{account::ErrorCode, lobby::PROTOCOL};
+use dadis_protocol::{
+    account::{ErrorCode, Profile as Person},
+    lobby::PROTOCOL,
+};
 use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 
 use crate::{
     accounts::Accounts,
+    chat::Chat,
     config::{Config, Profile},
+    database::Database,
     lobby::Lobby,
     token,
 };
 
 mod account;
+mod chat;
 mod updates;
+
+/// How often the server looks for groups that the owner has restored.
+const REFRESH: Duration = Duration::from_secs(60);
 
 struct App {
     config: Arc<Config>,
     lobby: Lobby,
     accounts: Accounts,
+    chat: Chat,
 }
 
 pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
@@ -49,29 +59,47 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
         .allow_methods([Method::GET])
         .allow_headers([header::AUTHORIZATION])
         .allow_origin(origins);
-    let account_cors = cors
+    let write_cors = cors
         .clone()
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
     let data_dir = &config.lobby.data_dir;
     let updates = data_dir.join("updates");
+    let db = Arc::new(Database::open(data_dir)?);
     let app = Arc::new(App {
-        lobby: Lobby::open(&config.lobby)?,
-        accounts: Accounts::open(data_dir)?,
+        lobby: Lobby::open(config.lobby.key.clone(), db.clone())?,
+        accounts: Accounts::new(db.clone()),
+        chat: Chat::new(db),
         config,
+    });
+    let running = Arc::downgrade(&app);
+    tokio::spawn(async move {
+        while let Some(app) = running.upgrade() {
+            app.lobby.refresh().await;
+            drop(app);
+            tokio::time::sleep(REFRESH).await;
+        }
     });
     Ok(Router::new()
         .route("/health", get(async || "ok"))
         .route("/api/token", get(get_token).layer(cors))
         .route("/v1/lobby", get(join_lobby))
         .with_state(app.clone())
-        .merge(account::routes(app.clone()).route_layer(account_cors))
+        .merge(account::routes(app.clone()).route_layer(write_cors.clone()))
+        .merge(chat::routes(app.clone()).route_layer(write_cors))
         .merge(updates::routes(app, updates)))
+}
+
+/// Clients that show the chat add `chat=1`. Older ones do not know its events.
+#[derive(Deserialize)]
+struct LobbyQuery {
+    chat: Option<String>,
 }
 
 /// Open the shared list of groups for a computer that is signed in to an account.
 async fn join_lobby(
     State(app): State<Arc<App>>,
+    Query(LobbyQuery { chat }): Query<LobbyQuery>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
@@ -87,7 +115,8 @@ async fn join_lobby(
         .on_upgrade(async move |socket| {
             // A failure of the database is not a reason to throw everyone out.
             let may_stay = || app.accounts.find(&device) != Err(ErrorCode::SignedOut);
-            app.lobby.serve(socket, may_stay).await;
+            let news = chat.is_some().then(|| app.chat.news());
+            app.lobby.serve(socket, news, may_stay).await;
         })
 }
 
@@ -96,6 +125,21 @@ fn text(headers: &HeaderMap, name: header::HeaderName) -> &str {
         .get(name)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
+}
+
+/// The person behind the device key of a request.
+fn person(app: &App, headers: &HeaderMap) -> Result<Person, ErrorCode> {
+    let key = account_key::bearer(text(headers, header::AUTHORIZATION));
+    app.accounts.find(key.ok_or(ErrorCode::SignedOut)?)
+}
+
+/// Answers may contain keys and messages.
+struct Private<T>(T);
+
+impl<T: Serialize> IntoResponse for Private<T> {
+    fn into_response(self) -> Response {
+        ([(header::CACHE_CONTROL, "no-store")], Json(self.0)).into_response()
+    }
 }
 
 /// Older clients also send a name, but only the one of the account counts.
@@ -120,9 +164,7 @@ async fn get_token(
     Query(TokenQuery { room }): Query<TokenQuery>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
-    let device = account_key::bearer(text(&headers, header::AUTHORIZATION));
-    let found = device.map_or(Err(ErrorCode::SignedOut), |key| app.accounts.find(key));
-    let person = found.map_err(|code| match code {
+    let person = person(&app, &headers).map_err(|code| match code {
         ErrorCode::Server => internal_error(),
         _ => {
             tracing::warn!("отказано в выдаче токена");
@@ -158,6 +200,8 @@ fn internal_error() -> ApiError {
 
 #[cfg(test)]
 mod account_tests;
+#[cfg(test)]
+mod chat_tests;
 #[cfg(test)]
 mod lobby_tests;
 #[cfg(test)]

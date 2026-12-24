@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { defaultAudio, type SettingsStore } from "../features/settings/SettingsStore";
 import { VoiceError, VoiceSession, type RoomAccessProvider, type VoiceEngine } from "../voice";
 import type { Account, AccountSnapshot } from "../features/account/Account";
+import { fakeChat } from "../features/chat/fakeChat";
 import type { Lobby } from "../features/lobby/Lobby";
 import type { AppUpdate, UpdateSnapshot } from "../features/update/AppUpdate";
 import App from "./App";
@@ -73,6 +74,7 @@ function setup({
     <App
       account={account}
       lobby={lobby}
+      chat={fakeChat()}
       session={session}
       devices={{
         supportsOutput: true,
@@ -138,6 +140,25 @@ it("opens the lobby and waits for a group selection", async () => {
   expect(lobby.disconnect).not.toHaveBeenCalled();
   unmount();
   expect(lobby.disconnect).toHaveBeenCalledOnce();
+});
+
+it("keeps the controls of the call under an open chat", async () => {
+  const { leave } = setup();
+  fireEvent.click(screen.getByRole("button", { name: "Чат группы «Друзья»" }));
+  expect(screen.getByRole("heading", { name: "Друзья" })).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "Текущий звонок" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Друзья" }));
+  await screen.findByText("На связи");
+  expect(screen.queryByLabelText("Сообщение")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Чат группы «Друзья»" }));
+  const bar = within(screen.getByRole("group", { name: "Текущий звонок" }));
+  expect(bar.getByText("Вы в звонке")).toBeTruthy();
+  expect(leave).not.toHaveBeenCalled();
+  fireEvent.click(bar.getByRole("button", { name: "Выйти" }));
+  await waitFor(() => expect(leave).toHaveBeenCalledOnce());
+  // The chat stays open without the call.
+  expect(screen.getByLabelText("Сообщение")).toBeTruthy();
 });
 
 function friendsAccount(phase: AccountSnapshot["phase"]) {

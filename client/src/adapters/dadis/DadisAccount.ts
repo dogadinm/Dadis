@@ -11,8 +11,8 @@ import { trimName } from "../../shared/validation";
 import type { AccountStore, SavedAccount } from "../platform/accountStore";
 import { lobbyToken } from "./accessCodes";
 import { isValidName } from "./lobbyProtocol";
+import { answerCode, callServer } from "./request";
 
-const requestTimeout = 15_000;
 const signedOut: AccountSnapshot = { phase: "signed-out", name: "", fresh: false, error: null };
 
 // The compiler requires this list to match the server's codes exactly.
@@ -192,32 +192,13 @@ export class DadisAccount implements Account {
   }
 
   private async request<T>(method: string, path: string, body?: object, token = this.token()) {
-    const signal = AbortSignal.any([this.work.signal, AbortSignal.timeout(requestTimeout)]);
-    let status: number;
-    let answer: unknown;
-    try {
-      const response = await fetch(new URL(path, this.origin), {
-        method,
-        headers: {
-          Authorization: "Bearer " + token,
-          ...(body && { "Content-Type": "application/json" }),
-        },
-        body: body && JSON.stringify(body),
-        credentials: "omit",
-        redirect: "error",
-        signal,
-      });
-      status = response.status;
-      if (status === 204) return {} as Partial<T>;
-      answer = await response.json();
-    } catch {
+    const { signal } = this.work;
+    const answer = await callServer(this.origin, { method, path, token, body, signal }).catch(() => {
       throw new Failure("network");
-    }
-    if (!answer || typeof answer !== "object") throw new Failure("server");
-    if (status === 200) return answer as Partial<T>;
-    const code = "code" in answer && answer.code;
-    const known = typeof code === "string" && Object.hasOwn(errorCodes, code);
-    throw new Failure(known ? (code as AccountErrorCode) : "server");
+    });
+    if (answer.status === 204) return {} as Partial<T>;
+    if (answer.status === 200 && answer.body) return answer.body as Partial<T>;
+    throw new Failure(answerCode(answer, errorCodes) ?? "server");
   }
 
   private update(changes: Partial<AccountSnapshot>) {

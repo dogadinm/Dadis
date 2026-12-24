@@ -74,7 +74,15 @@ pub(super) async fn server() -> Server {
 }
 
 pub(super) async fn connect(server: &Server, codes: &str) -> Result<Socket, StatusCode> {
-    let mut request = format!("ws://{}/v1/lobby?name=Alex", server.address)
+    connect_with(server, codes, "name=Alex").await
+}
+
+pub(super) async fn connect_with(
+    server: &Server,
+    codes: &str,
+    query: &str,
+) -> Result<Socket, StatusCode> {
+    let mut request = format!("ws://{}/v1/lobby?{query}", server.address)
         .into_client_request()
         .unwrap();
     request
@@ -245,17 +253,4 @@ async fn a_client_that_sends_too_much_is_disconnected() {
         socket.next().await.unwrap().unwrap(),
         Message::Close(Some(frame)) if u16::from(frame.code) == 1008
     ));
-}
-
-#[test]
-fn a_damaged_list_stops_the_start_instead_of_losing_groups() {
-    let dir = std::env::temp_dir().join(format!("dadis-lobby-{}", Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("groups.json"), "[{").unwrap();
-    let config = LobbyConfig {
-        key: KEY.into(),
-        data_dir: dir.clone(),
-    };
-    assert!(crate::lobby::Lobby::open(&config).is_err());
-    std::fs::remove_dir_all(dir).unwrap();
 }

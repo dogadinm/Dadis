@@ -47,7 +47,7 @@
   gap: 11px;
   min-height: 42px;
   text-align: left;
-  padding: 0 0 0 11px;
+  padding: 0 6px 0 11px;
 }
 .group-link.lobby-home {
   flex: none;
@@ -80,6 +80,7 @@
 }
 .group-heading button,
 .remove-group,
+.open-chat,
 .lobby-identity button {
   min-height: 32px;
   width: 32px;
@@ -105,9 +106,19 @@
 .group-row + .group-row {
   margin-top: 4px;
 }
-.remove-group {
+.remove-group,
+.open-chat {
   color: #9896b3;
+}
+.remove-group {
   margin-right: 4px;
+}
+.open-chat:hover {
+  background: #ffffff13;
+}
+.open-chat[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .remove-group:hover {
   color: var(--coral);

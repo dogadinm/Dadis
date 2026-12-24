@@ -13,9 +13,8 @@ use dadis_core::access::{account_key, lobby_key};
 use dadis_protocol::account::{
     AccountFailure, AccountKey, AccountName, ErrorCode, Profile, SignedIn,
 };
-use serde::Serialize;
 
-use super::{App, text};
+use super::{App, Private, text};
 
 type Friends = State<Arc<App>>;
 type Answer<T> = Result<Private<T>, Failure>;
@@ -27,15 +26,6 @@ pub(super) fn routes(app: Arc<App>) -> Router {
         .route("/v1/session", post(sign_in).delete(sign_out))
         .layer(DefaultBodyLimit::max(1024))
         .with_state(app)
-}
-
-/// Answers may contain keys.
-struct Private<T>(T);
-
-impl<T: Serialize> IntoResponse for Private<T> {
-    fn into_response(self) -> Response {
-        ([(header::CACHE_CONTROL, "no-store")], Json(self.0)).into_response()
-    }
 }
 
 struct Failure(ErrorCode);

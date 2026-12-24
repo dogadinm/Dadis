@@ -61,7 +61,10 @@ it("admits only after a group list and keeps credentials out of the URL and all 
   const [socket] = sockets;
   const url = new URL(socket.url);
   expect(url.origin + url.pathname).toBe("wss://lobby.example.test/v1/lobby");
-  expect([...url.searchParams]).toEqual([["name", "A + Б"]]);
+  expect([...url.searchParams]).toEqual([
+    ["name", "A + Б"],
+    ["chat", "1"],
+  ]);
   expect(socket.protocols).toEqual(["dadis.lobby.v1", key]);
   expect(getSnapshot()).toEqual({ phase: "connecting", groups: [], error: null });
   expect(voiceToken(group.id)).toBeUndefined();
@@ -81,7 +84,7 @@ it("limits unencrypted WebSockets to loopback", () => {
   expect(() => new DadisLobby("http://example.test", () => key)).toThrow();
   lobby = new DadisLobby("http://127.0.0.1:3000", () => key);
   join();
-  expect(sockets[0].url).toBe("ws://127.0.0.1:3000/v1/lobby?name=Alex");
+  expect(sockets[0].url).toBe("ws://127.0.0.1:3000/v1/lobby?name=Alex&chat=1");
 });
 
 it("does not connect without a signed-in account or a valid name", () => {
@@ -213,4 +216,23 @@ it("cancels a pending connection and ignores events from a previous login", () =
   late?.({ data: '{"type":"groups","groups":[]}' });
   closed?.();
   expect(lobby.getSnapshot()).toBe(state);
+});
+
+it("passes news of the chats on without changing the lobby", () => {
+  const heard = vi.fn();
+  lobby.watchChat(heard);
+  const socket = join();
+  const before = lobby.getSnapshot();
+  const author = { id: "1", name: "Вася" };
+  const message = { id: "2", number: 3, author, text: "Привет", sent_at: 4 };
+  const news = [
+    { type: "message", group: group.id, message },
+    { type: "removed", group: group.id, id: "2" },
+  ];
+  news.forEach((event) => socket.emit(event));
+  expect(heard.mock.calls).toEqual(news.map((event) => [event]));
+  expect(lobby.getSnapshot()).toBe(before);
+  socket.emit({ type: "message", group: group.id, message: { ...message, number: "3" } });
+  expect(lobby.getSnapshot().error).toBe("invalid_message");
+  expect(heard).toHaveBeenCalledTimes(2);
 });

@@ -155,6 +155,45 @@ main:has(#status, .playback-warning) .scene {
   padding: clamp(14px, 2.6vh, 26px) clamp(14px, 2.1vw, 24px);
   text-align: left;
 }
+#call-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: var(--lobby-foot);
+  margin-top: var(--lobby-gap);
+  padding: 10px clamp(12px, 2vw, 20px);
+  background: #21212f;
+  border: 1px solid var(--line);
+  border-radius: 21px;
+  --control: 42px;
+}
+#call-bar .card-copy > span::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--online);
+}
+#call-bar .card-copy > .reconnecting::before {
+  background: #ffcb8b;
+}
+#call-bar .controls {
+  flex: none;
+  margin: 0;
+  gap: 8px;
+}
+#call-bar .controls button {
+  box-shadow: none;
+  font-size: 14px;
+}
+#call-bar .controls #leave-btn {
+  padding: 0 15px;
+}
+.call-bar-sound {
+  color: var(--accent);
+}
 .info-card > .avatar {
   width: 44px;
   flex: none;

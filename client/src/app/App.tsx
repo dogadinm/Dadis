@@ -3,9 +3,11 @@ import type { Account } from "../features/account/Account";
 import { AccountEntry } from "../features/account/AccountEntry";
 import { accountMessages } from "../features/account/accountMessages";
 import { useAccount } from "../features/account/useAccount";
+import type { Chat } from "../features/chat/Chat";
 import type { Diagnostics } from "../features/diagnostics/Diagnostics";
 import type { Lobby } from "../features/lobby/Lobby";
 import { LobbyView } from "../features/lobby/LobbyView";
+import { CallBar } from "../features/rooms/CallBar";
 import { CallPanel } from "../features/rooms/CallPanel";
 import { applyAudioSettings } from "../features/settings/applyAudioSettings";
 import type { AudioDevices } from "../features/settings/AudioDevices";
@@ -24,6 +26,7 @@ import { errorMessage } from "./voiceMessages";
 interface AppProps {
   account: Account;
   lobby: Lobby;
+  chat: Chat;
   session: VoiceSession;
   diagnostics?: Diagnostics;
   devices: AudioDevices;
@@ -36,6 +39,7 @@ interface AppProps {
 export default function App({
   account,
   lobby,
+  chat,
   session,
   settingsStore,
   diagnostics,
@@ -97,22 +101,19 @@ export default function App({
 
   const signedIn = accountState.phase === "signed-in" && !accountState.fresh;
   const groupName = lobbyState.groups.find((group) => group.id === call?.room)?.name;
-  const panel = call && (
-    <CallPanel
-      talk={pushToTalk ? { keyCode: talkKey, shortcut, onHold } : undefined}
-      call={{ ...call, room: groupName ?? "Группа" }}
-      busy={busy}
-      reconnecting={phase === "reconnecting"}
-      onMic={(enabled) => session.setMicEnabled(enabled)}
-      onAudio={(deafened) => session.setDeafened(deafened)}
-      onVolumeChange={(id, value) => session.setUserVolume(id, value)}
-      onRetryPlayback={() => session.retryPlayback()}
-      onLeave={() => {
-        setStartMic(micOn);
-        void session.leave();
-      }}
-    />
-  );
+  const callProps = call && {
+    talk: pushToTalk ? { keyCode: talkKey, shortcut, onHold } : undefined,
+    call: { ...call, room: groupName ?? "Группа" },
+    busy,
+    reconnecting: phase === "reconnecting",
+    onMic: (enabled: boolean) => void session.setMicEnabled(enabled),
+    onAudio: (deafened: boolean) => void session.setDeafened(deafened),
+    onRetryPlayback: () => void session.retryPlayback(),
+    onLeave: () => {
+      setStartMic(micOn);
+      void session.leave();
+    },
+  };
 
   // The lobby connects only when it is shown, so an update at the start interrupts nothing.
   if (updateState?.starting) return <UpdateScreen state={updateState} accent={accent} />;
@@ -150,6 +151,7 @@ export default function App({
           <LobbyView
             lobby={lobby}
             state={lobbyState}
+            chat={chat}
             session={session}
             voice={voice}
             name={name}
@@ -157,8 +159,14 @@ export default function App({
             onStartMic={setStartMic}
             talkKey={pushToTalk ? talkKey : undefined}
             onJoin={join}
+            callBar={callProps && <CallBar {...callProps} />}
           >
-            {panel}
+            {callProps && (
+              <CallPanel
+                {...callProps}
+                onVolumeChange={(id, value) => session.setUserVolume(id, value)}
+              />
+            )}
           </LobbyView>
         ) : (
           <AccountEntry account={account} state={accountState} />

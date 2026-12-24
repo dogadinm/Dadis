@@ -11,6 +11,8 @@
     "release": "node release.mjs",
     "users": "node users.mjs users",
     "new-key": "node users.mjs new-key",
+    "deleted-groups": "node users.mjs deleted-groups",
+    "restore-group": "node users.mjs restore-group",
     "lobby:code": "node lobby-code.mjs"
   }
 }

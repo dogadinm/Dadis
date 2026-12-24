@@ -122,6 +122,76 @@ paths:
         '204':
           description: Ключ компьютера больше не действует
         default: { $ref: '#/components/responses/AccountFailure' }
+  /v1/groups/{group}/messages:
+    parameters:
+      - $ref: '#/components/parameters/Group'
+    get:
+      operationId: readMessages
+      summary: Прочитать чат группы
+      description: Возвращает до 50 сообщений от старых к новым. Входить в звонок не нужно.
+      security: [{ deviceKey: [] }]
+      parameters:
+        - name: before
+          in: query
+          description: Номер самого раннего известного сообщения. Без него возвращаются последние
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Часть чата
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [me, messages, more]
+                properties:
+                  me: { type: string, description: ID того, кто спрашивает }
+                  messages:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChatMessage' }
+                  more: { type: boolean, description: Есть более ранние сообщения }
+        default: { $ref: '#/components/responses/ChatFailure' }
+    post:
+      operationId: writeMessage
+      summary: Написать в чат группы
+      description: Повторный запрос с тем же `id` возвращает уже записанное сообщение.
+      security: [{ deviceKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, text]
+              properties:
+                id: { type: string, format: uuid }
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+                  description: Может содержать переносы строк. Пробелы по краям удаляются
+      responses:
+        '200':
+          description: Записанное сообщение
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessage' }
+        default: { $ref: '#/components/responses/ChatFailure' }
+  /v1/groups/{group}/messages/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Group'
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: removeMessage
+      summary: Удалить своё сообщение у всех
+      security: [{ deviceKey: [] }]
+      responses:
+        '204':
+          description: Сообщения больше нет
+        default: { $ref: '#/components/responses/ChatFailure' }
   /v1/updates/latest.json:
     get:
       operationId: latestVersion
@@ -165,6 +235,13 @@ paths:
         '404':
           description: Такого файла нет
 components:
+  parameters:
+    Group:
+      name: group
+      in: path
+      required: true
+      description: ID существующей группы
+      schema: { type: string, format: uuid }
   securitySchemes:
     lobbyCode:
       type: http
@@ -225,7 +302,29 @@ components:
               code:
                 type: string
                 enum: [invalid_name, name_taken, limit, invalid_key, invalid_code, signed_out, rate_limited, server]
+    ChatFailure:
+      description: |
+        Статус зависит от кода: 400 `invalid_message`, 401 `signed_out`, 403 `not_yours`, 404 `missing`,
+        429 `rate_limited`, 500 `server`. Некорректный JSON возвращает текст со статусом 4xx.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code:
+                type: string
+                enum: [invalid_message, missing, not_yours, signed_out, rate_limited, server]
   schemas:
+    ChatMessage:
+      type: object
+      required: [id, number, author, text, sent_at]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, description: Растёт с каждым сообщением на сервере }
+        author: { $ref: '#/components/schemas/Profile' }
+        text: { type: string }
+        sent_at: { type: integer, description: Миллисекунды с 1970 года }
     Profile:
       type: object
       required: [id, name]

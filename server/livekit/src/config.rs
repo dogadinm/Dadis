@@ -45,7 +45,7 @@ pub struct Config {
 pub struct LobbyConfig {
     /// The code that every client knows. It allows to create an account.
     pub key: String,
-    /// Where groups and accounts survive a restart.
+    /// Where accounts, groups and messages survive a restart.
     pub data_dir: PathBuf,
 }
 

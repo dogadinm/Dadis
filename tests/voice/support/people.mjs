@@ -64,3 +64,19 @@ export async function leave(page) {
   await page.waitForSelector("#call-panel", { state: "detached" });
   await page.waitForFunction(() => !document.querySelector("audio"));
 }
+
+export async function openChat(page, group) {
+  await page.click(`button[aria-label="Чат группы «${group}»"]`);
+  await page.waitForSelector("#chat-text");
+}
+
+export async function write(page, text) {
+  await page.fill("#chat-text", text);
+  await page.press("#chat-text", "Enter");
+  await message(page, text).waitFor();
+}
+
+// A message that the server has confirmed.
+export function message(page, text) {
+  return page.locator('.chat-row[data-state="sent"]').filter({ hasText: text });
+}
