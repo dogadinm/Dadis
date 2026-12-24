@@ -1,4 +1,4 @@
-//! HTTP routes: accounts, the lobby and room tokens, independent of static file hosting.
+//! HTTP routes: accounts, the lobby, room tokens and updates, independent of static file hosting.
 
 use std::sync::Arc;
 
@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod account;
+mod updates;
 
 struct App {
     config: Arc<Config>,
@@ -36,13 +37,6 @@ struct Members {
 }
 
 pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
-    let members = match &config.lobby {
-        Some(settings) => Some(Arc::new(Members {
-            lobby: Lobby::open(settings)?,
-            accounts: Accounts::open(&settings.data_dir)?,
-        })),
-        None => None,
-    };
     // Restrict cross-origin reads to the packaged app and the local Vite dev server.
     // Same-origin web clients do not require a CORS grant.
     let mut origins = vec![
@@ -65,18 +59,27 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
         .clone()
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
-    let app = Router::new()
+    let mut private = Router::new();
+    let mut members = None;
+    if let Some(settings) = &config.lobby {
+        let friends = Arc::new(Members {
+            lobby: Lobby::open(settings)?,
+            accounts: Accounts::open(&settings.data_dir)?,
+        });
+        private = account::routes(friends.clone())
+            .layer(account_cors)
+            .merge(updates::routes(
+                friends.clone(),
+                settings.data_dir.join("updates"),
+            ));
+        members = Some(friends);
+    }
+    Ok(Router::new()
         .route("/health", get(async || "ok"))
         .route("/api/token", get(get_token).layer(cors))
         .route("/v1/lobby", get(join_lobby))
-        .with_state(Arc::new(App {
-            config,
-            members: members.clone(),
-        }));
-    Ok(match members {
-        Some(members) => app.merge(account::routes(members).layer(account_cors)),
-        None => app,
-    })
+        .with_state(Arc::new(App { config, members }))
+        .merge(private))
 }
 
 /// Open the shared list of groups. The messages are the same as on Cloudflare, but a device key
@@ -201,3 +204,5 @@ mod account_tests;
 mod lobby_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod updates_tests;

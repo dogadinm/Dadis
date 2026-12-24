@@ -1,6 +1,6 @@
 [package]
 name = "dadis-desktop"
-version = "0.4.0-alpha.2"
+# The version is in client/package.json.
 edition = "2024"
 publish = false
 default-run = "Dadis"
@@ -14,7 +14,10 @@ url = "2"
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
+# The macros of Tauri use it to embed the settings of plugins.
+serde_json = "1"
 tauri = { version = "2.13.1", features = ["tray-icon"] }
+tauri-plugin-updater = "2.14.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Security_Credentials", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

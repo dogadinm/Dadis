@@ -8,6 +8,7 @@
   "scripts": {
     "setup": "node setup.mjs",
     "deploy": "node deploy.mjs",
+    "release": "node release.mjs",
     "users": "node users.mjs users",
     "new-key": "node users.mjs new-key",
     "lobby:code": "node lobby-code.mjs"

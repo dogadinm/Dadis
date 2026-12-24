@@ -14,6 +14,7 @@ client/
       voice/            участники и кнопки звонка, в engine — голосовые движки
       settings/         окно настроек и проверка звука
       diagnostics/      журнал и статистика звонка
+      update/           сообщение о новой версии и кнопка «Обновить»
     voice/              правила звонка без React, браузера и сети
     adapters/           связь с внешним миром
       dadis/            лобби, аккаунты и вход в комнату на облачном сервере
@@ -86,6 +87,7 @@ scripts/                локальный запуск и сборки
 | Изменить окно, трей и глобальную клавишу Windows | [src-tauri/src](../client/src-tauri/src/) |
 | Изменить проверку полей и адреса сервера | [shared](../client/src/shared/) |
 | Изменить общие цвета, кнопки и окна | [styles.css](../client/src/styles.css). Стили отдельных частей лежат рядом с ними |
+| Изменить обновление приложения | [features/update](../client/src/features/update/), [DesktopUpdate](../client/src/adapters/platform/DesktopUpdate.ts) и [updates.rs](../client/src-tauri/src/updates.rs) |
 | Изменить диагностику приложения | [features/diagnostics](../client/src/features/diagnostics/) |
 | Изменить тексты ошибок | [voiceMessages.ts](../client/src/app/voiceMessages.ts) для звонка, [lobbyMessages.ts](../client/src/features/lobby/lobbyMessages.ts) для лобби, [accountMessages.ts](../client/src/features/account/accountMessages.ts) для аккаунта |
 
@@ -186,6 +188,18 @@ scripts/                локальный запуск и сборки
 Новую таблицу добавляйте следующим шагом в `migrate`, а в ней храните `users.id`, потому что имя может измениться. Вход по паролю станет ещё одним способом получить ключ компьютера: понадобятся таблица, маршрут и поле на экране входа. Лобби и звонки при этом не изменятся.
 
 Команды владельца `users` и `new-key` выполняет та же программа, см. [admin.rs](../server/livekit/src/admin.rs) и [инструкцию](vps.md#аккаунты).
+
+## Обновления
+
+Обновляется только Dadis для [своего сервера](vps.md#4-выпустить-dadis-для-друзей). Сборка для Cloudflare и локальные сборки не знают адреса обновлений и ничего не проверяют.
+
+1. [release.mjs](../server/vps/release.mjs) увеличивает версию, собирает установщик через [package-friends.mjs](../scripts/package-friends.mjs) и кладёт его в `/var/lib/dadis/updates` вместе с `latest.json`. Там записаны версия, адрес файла и подпись.
+2. [DesktopUpdate](../client/src/adapters/platform/DesktopUpdate.ts) при запуске и раз в час просит [updates.rs](../client/src-tauri/src/updates.rs) сравнить версии. Запрос идёт с ключом компьютера, а до входа в аккаунт с кодом лобби. Без них [сервер](../server/livekit/src/api/updates.rs) файлы не отдаёт, потому что в установщике есть код лобби.
+3. После нажатия «Обновить» плагин [tauri-plugin-updater](https://v2.tauri.app/plugin/updater/) скачивает установщик, проверяет подпись открытым ключом из Dadis.exe, запускает его и закрывает приложение. Установщик заменяет файлы и открывает Dadis снова.
+
+Подпись привязана к номеру версии (`requireSignedVersion`), поэтому старую сборку нельзя выдать за новую. Версию задаёт только `client/package.json`, Tauri читает её оттуда.
+
+Закрытый ключ хранится в `server/.env.vps` на компьютере разработчика. На сервер он не копируется, а `package-friends.mjs` проверяет, что его нет в сборке.
 
 ## Интерфейс комнаты
 

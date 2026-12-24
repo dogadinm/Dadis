@@ -7,11 +7,12 @@ mod pinned_server;
 #[cfg(windows)]
 mod talk_key;
 mod tray;
+mod updates;
 
 use tauri::WebviewWindowBuilder;
 
 fn main() {
-    let builder = tauri::Builder::default();
+    let builder = updates::install(tauri::Builder::default());
     #[cfg(windows)]
     let builder = talk_key::install(builder).invoke_handler(tauri::generate_handler![
         pinned_server::worker_url,
@@ -21,13 +22,17 @@ fn main() {
         account_store::save_account,
         account_store::remove_account,
         talk_key::listen_talk_key,
-        talk_key::stop_talk_key
+        talk_key::stop_talk_key,
+        updates::check_update,
+        updates::install_update
     ]);
     #[cfg(not(windows))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         pinned_server::worker_url,
         pinned_server::server_kind,
-        pinned_server::lobby_key
+        pinned_server::lobby_key,
+        updates::check_update,
+        updates::install_update
     ]);
     builder
         .setup(|app| {

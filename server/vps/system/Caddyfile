@@ -12,7 +12,7 @@
 	handle @livekit {
 		reverse_proxy 127.0.0.1:7880
 	}
-	@dadis path /health /v1/lobby /v1/account /v1/account/key /v1/session /api/token
+	@dadis path /health /v1/lobby /v1/account /v1/account/key /v1/session /v1/updates/* /api/token
 	handle @dadis {
 		reverse_proxy 127.0.0.1:3000
 	}

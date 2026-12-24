@@ -127,6 +127,48 @@ paths:
         '204':
           description: Ключ компьютера больше не действует
         default: { $ref: '#/components/responses/AccountFailure' }
+  /v1/updates/latest.json:
+    get:
+      operationId: latestVersion
+      summary: Узнать последнюю версию Dadis
+      security: [{ deviceKey: [] }, { lobbyCode: [] }]
+      responses:
+        '200':
+          description: Описание версии для tauri-plugin-updater
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, url, signature]
+                properties:
+                  version: { type: string, example: 0.5.1 }
+                  pub_date: { type: string, format: date-time }
+                  url: { type: string, format: uri }
+                  signature: { type: string }
+        '204':
+          description: Ни одной версии ещё не выпустили
+        '403':
+          description: Нет ключа компьютера или кода лобби
+  /v1/updates/files/{name}:
+    get:
+      operationId: downloadVersion
+      summary: Скачать установщик
+      security: [{ deviceKey: [] }, { lobbyCode: [] }]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Установщик Windows
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '403':
+          description: Нет ключа компьютера или кода лобби
+        '404':
+          description: Такого файла нет
 components:
   securitySchemes:
     lobbyCode:

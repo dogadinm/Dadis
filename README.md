@@ -28,7 +28,7 @@ Dadis.exe — основной клиент для Windows. Браузерную
 
 **Сервер v0.5 для Cloudflare.** [Публикация и проверка](docs/cloudflare.md) · [Протокол dadis.v1](shared/protocol/README.md). Облачный сервер на Rust собирается в WebAssembly. Для автоматического входа нужны актуальный Worker с миграцией v2 и общий ключ лобби в сборке. Готовый клиент можно проверить с локальным Worker командой `npm.cmd --prefix server/cloudflare run client:local` после [установки зависимостей](docs/cloudflare.md).
 
-**Свой сервер вместо Cloudflare.** [Установка на VPS](docs/vps.md) с LiveKit, например если Cloudflare недоступен кому-то из друзей. У друзей там есть [аккаунты](docs/vps.md#аккаунты) без паролей.
+**Свой сервер вместо Cloudflare.** [Установка на VPS](docs/vps.md) с LiveKit, например если Cloudflare недоступен кому-то из друзей. У друзей там есть [аккаунты](docs/vps.md#аккаунты) без паролей, а Dadis [обновляется сам](docs/vps.md#4-выпустить-dadis-для-друзей).
 
 ## Локальный запуск в Windows с LiveKit
 
@@ -74,7 +74,7 @@ npm.cmd ci --prefix client
 npm.cmd --prefix client run desktop:friends
 ```
 
-Передавайте друзьям **`target/friends/Dadis.exe`**. Внутри адрес Worker и общий код лобби. Код можно извлечь из файла, поэтому доверяйте его только участникам своей компании. Смена кода требует повторной публикации Worker и сборки приложения. Файл `server/.env.cloudflare` должен оставаться у владельца.
+Передавайте друзьям **`target/friends/Dadis.exe`**. Внутри адрес Worker и общий код лобби. Код можно извлечь из файла, поэтому доверяйте его только участникам своей компании. Смена кода требует повторной публикации Worker и сборки приложения. Файл `server/.env.cloudflare` должен оставаться у владельца. Для своего сервера вместо этого есть [установщик с обновлениями](docs/vps.md#4-выпустить-dadis-для-друзей).
 
 Для разработки с быстрой перезагрузкой оставьте сервисы запущенными и в другом терминале выполните `npm.cmd --prefix client run desktop:dev` для Tauri или `npm.cmd --prefix client run dev` для браузера. Каждый режим использует порт 1420. Запускайте их по очереди.
 
@@ -120,7 +120,7 @@ npm.cmd ci --prefix tests/voice
 | [server/core](server/core/) | Правила комнат, лобби и доступа на Rust без привязки к хостингу |
 | [server/cloudflare](server/cloudflare/) | Облачный сервер на Rust, WebSocket и Realtime SFU |
 | [server/livekit](server/livekit/) | Сервер для LiveKit: локальный для разработки или на своём VPS с лобби и аккаунтами |
-| [server/vps](server/vps/) | Установка этого сервера на VPS |
+| [server/vps](server/vps/) | Установка этого сервера на VPS и выпуск новых версий Dadis |
 | [shared/protocol](shared/protocol/) | Сообщения комнаты dadis.v1 и лобби dadis.lobby.v1 и их описание |
 | [shared/openapi.yaml](shared/openapi.yaml) | Контракт HTTP API локального сервера |
 | [tests/voice](tests/voice/) | Проверки звонка в браузере и приложении Windows |

@@ -1,0 +1,19 @@
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 10px 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-size: 14px;
+}
+.update-banner p {
+  margin: 0;
+}
+.update-banner button {
+  display: flex;
+  flex: none;
+  align-items: center;
+}

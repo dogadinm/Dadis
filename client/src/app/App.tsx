@@ -13,6 +13,9 @@ import { applyAudioSettings } from "../features/settings/applyAudioSettings";
 import type { AudioDevices } from "../features/settings/AudioDevices";
 import { SettingsDialog, type SettingsChange } from "../features/settings/SettingsDialog";
 import { voiceThreshold, type SettingsStore } from "../features/settings/SettingsStore";
+import type { AppUpdate } from "../features/update/AppUpdate";
+import { UpdateBanner } from "../features/update/UpdateBanner";
+import { useUpdate } from "../features/update/useUpdate";
 import type { TalkShortcut } from "../features/voice/TalkShortcut";
 import { useVoiceSession } from "../features/voice/useVoiceSession";
 import { isMicEnabled, type VoiceSession } from "../voice";
@@ -31,6 +34,8 @@ interface AppProps {
   settingsStore: SettingsStore;
   createSession: (server: string) => VoiceSession;
   requiresInvitation?: (server: string) => boolean;
+  // Only Dadis.exe can update itself.
+  update?: AppUpdate;
 }
 
 export default function App({
@@ -44,6 +49,7 @@ export default function App({
   diagnostics,
   devices,
   shortcut,
+  update,
 }: AppProps) {
   const [settings, setSettings] = useState(() =>
     loadSettings(settingsStore, devices, pinnedServer ? defaultServer : undefined),
@@ -64,6 +70,7 @@ export default function App({
     if (lobbyLost) account?.check();
   }, [account, lobbyLost]);
 
+  const updateState = useUpdate(update);
   const needsInvitation = requiresInvitation?.(server) ?? false;
   const { mode, talkKey } = audio;
   const pushToTalk = mode === "ptt";
@@ -197,6 +204,13 @@ export default function App({
           onSave={changeSettings}
         />
       </header>
+      {update && updateState && (
+        <UpdateBanner
+          state={updateState}
+          inCall={phase !== "disconnected"}
+          onInstall={() => update.install()}
+        />
+      )}
       <main>
         {account && accountState && !signedIn ? (
           <AccountEntry

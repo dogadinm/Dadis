@@ -28,8 +28,8 @@ pub(super) type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 /// A server with its own folder, removed after the test.
 pub(super) struct Server {
     pub router: Router,
+    pub dir: PathBuf,
     address: String,
-    dir: PathBuf,
 }
 
 impl Drop for Server {

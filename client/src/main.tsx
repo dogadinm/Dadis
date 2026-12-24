@@ -11,6 +11,7 @@ import { createAccountStore } from "./adapters/platform/accountStore";
 import { BrowserAudioDevices } from "./adapters/platform/BrowserAudioDevices";
 import { BrowserTalkShortcut } from "./adapters/platform/BrowserTalkShortcut";
 import { DesktopTalkShortcut } from "./adapters/platform/DesktopTalkShortcut";
+import { DesktopUpdate } from "./adapters/platform/DesktopUpdate";
 import { LocalSettingsStore } from "./adapters/platform/LocalSettingsStore";
 import { loadPinnedServer } from "./adapters/platform/pinnedServer";
 import { voiceBackendSelector } from "./adapters/voiceBackend";
@@ -32,6 +33,7 @@ import "./features/settings/audio.css";
 import "./features/lobby/lobby.css";
 import "./features/account/account.css";
 import "./features/diagnostics/diagnostics.css";
+import "./features/update/update.css";
 
 // The only place that knows every concrete class. The rest of the client depends on interfaces.
 const diagnostics = new Diagnostics({ version, system: navigator.userAgent });
@@ -45,6 +47,12 @@ const defaultServer = pinned?.url ?? defaultServerUrl();
 const settingsStore = new LocalSettingsStore(defaultServer);
 const accountStore = createAccountStore();
 const accounts = new Map<string, DadisAccount>();
+
+// Only the own server distributes updates.
+const update =
+  pinned?.kind === "vps"
+    ? new DesktopUpdate(() => accountOn(pinned.url).token() ?? lobbyToken(pinned.lobbyCode))
+    : undefined;
 
 const selectBackend = voiceBackendSelector(
   {
@@ -110,6 +118,7 @@ createRoot(document.getElementById("root")!).render(
       diagnostics={diagnostics}
       devices={devices}
       shortcut={shortcut}
+      update={update}
       defaultServer={defaultServer}
       pinnedServer={!!pinned}
       settingsStore={settingsStore}
