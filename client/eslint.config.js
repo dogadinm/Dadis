@@ -15,7 +15,7 @@ const adapterGlobals = [
 
 export default defineConfig(
   {
-    files: ["{src,design}/**/*.{ts,tsx}", "vite.config.ts"],
+    files: ["src/**/*.{ts,tsx}", "vite.config.ts"],
     extends: [js.configs.recommended, reactHooks.configs.flat.recommended],
     languageOptions: {
       parser: babelParser,
@@ -35,7 +35,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["{src,design}/**/*.tsx"],
+    files: ["src/**/*.tsx"],
     languageOptions: {
       parserOptions: {
         babelOptions: { parserOpts: { plugins: ["typescript", "jsx"] } },
