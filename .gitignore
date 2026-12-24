@@ -20,6 +20,7 @@ Dadis.exe
 .env.*
 !.env.example
 !.env.production.example
+!.env.vps.example
 node_modules/
 
 # Vite and Tauri build output
