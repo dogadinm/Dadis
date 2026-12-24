@@ -5,7 +5,7 @@ export type CallSound = "joined" | "left";
 // A reconnect removes people for a moment and adds them again. Nobody has left then.
 const leaveDelay = 500;
 
-// Tells by ear that another person has joined or left the call of the user.
+// Tells by ear that the user or another person has joined or left the call.
 export class CallSounds {
   constructor(private readonly play: (sound: CallSound) => void) {}
 
@@ -13,6 +13,8 @@ export class CallSounds {
     // Everyone the user knows to be in the call. Nothing outside a call.
     let known: Set<string> | undefined;
     let leaving: ReturnType<typeof setTimeout> | undefined;
+    // Outlives the call, because the sound of leaving comes after its end.
+    let deafened = false;
 
     const wait = () => {
       clearTimeout(leaving);
@@ -26,23 +28,26 @@ export class CallSounds {
           .map((member) => member.id),
       );
     const notify = (sound: CallSound) => {
-      if (!session.getSnapshot().call?.deafened) this.play(sound);
+      if (!deafened) this.play(sound);
     };
 
     session.subscribe(() => {
       const { phase, call } = session.getSnapshot();
       if (!call) {
         wait();
+        if (known) notify("left");
         known = undefined;
         return;
       }
+      deafened = call.deafened;
       // The list of people is incomplete until the connection is back.
       if (phase === "reconnecting") return wait();
 
       const present = others();
       if (!known) {
-        // People who were in the group before the user are not news.
+        // One sound for the user. People who were in the group before are not news.
         known = present;
+        notify("joined");
         return;
       }
       const people = known;

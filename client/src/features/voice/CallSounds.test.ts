@@ -30,7 +30,12 @@ function setup() {
     play.mockClear();
     return result;
   };
-  return { show, leave, sounds };
+  // The user joins people who are already in the group.
+  const join = (people: string[]) => {
+    show(people);
+    expect(sounds()).toEqual(["joined"]);
+  };
+  return { show, join, leave, sounds };
 }
 
 beforeEach(() => {
@@ -41,9 +46,8 @@ afterEach(() => {
 });
 
 it("plays when another person joins and leaves", () => {
-  const { show, sounds } = setup();
-  show(["bob"]);
-  expect(sounds()).toEqual([]);
+  const { show, join, sounds } = setup();
+  join(["bob"]);
   show(["bob", "carol"]);
   expect(sounds()).toEqual(["joined"]);
   // Speaking and other changes keep the same people.
@@ -56,8 +60,8 @@ it("plays when another person joins and leaves", () => {
 });
 
 it("still reports a person who left while others keep changing", () => {
-  const { show, sounds } = setup();
-  show(["bob", "carol"]);
+  const { show, join, sounds } = setup();
+  join(["bob", "carol"]);
   show(["carol"]);
   vi.advanceTimersByTime(400);
   show(["carol"]);
@@ -65,20 +69,29 @@ it("still reports a person who left while others keep changing", () => {
   expect(sounds()).toEqual(["left"]);
 });
 
-it("stays silent when the user joins, leaves or changes the group", () => {
-  const { show, leave, sounds } = setup();
-  show(["bob"]);
+it("plays once when the user joins, leaves or changes the group", () => {
+  const { show, join, leave, sounds } = setup();
+  // A failed attempt to join never becomes a call.
+  leave();
+  expect(sounds()).toEqual([]);
+
+  join([]);
+  leave();
+  // The session reports the end of a call in several steps.
+  leave();
+  expect(sounds()).toEqual(["left"]);
+
+  join(["bob"]);
+  // Bob leaves at the same moment, but the user hears only the own exit.
   show([]);
   leave();
-  expect(sounds()).toEqual([]);
   show(["carol", "dana"]);
-  leave();
-  expect(sounds()).toEqual([]);
+  expect(sounds()).toEqual(["left", "joined"]);
 });
 
 it("reports only real changes after a reconnect", () => {
-  const { show, sounds } = setup();
-  show(["bob", "carol"]);
+  const { show, join, sounds } = setup();
+  join(["bob", "carol"]);
   // LiveKit removes everyone just before it reports the lost connection.
   show([]);
   show([], { phase: "reconnecting" });
@@ -93,8 +106,8 @@ it("reports only real changes after a reconnect", () => {
 });
 
 it("ignores a short reconnect of another person", () => {
-  const { show, sounds } = setup();
-  show(["bob"]);
+  const { show, join, sounds } = setup();
+  join(["bob"]);
   show([]);
   vi.advanceTimersByTime(300);
   show(["bob"]);
@@ -102,12 +115,17 @@ it("ignores a short reconnect of another person", () => {
 });
 
 it("stays silent while the user has turned the sound off", () => {
-  const { show, sounds } = setup();
-  show(["bob"]);
+  const { show, join, leave, sounds } = setup();
+  join(["bob"]);
   show(["bob", "carol"], { deafened: true });
   show(["carol"], { deafened: true });
   expect(sounds()).toEqual([]);
   // The changes made in silence are not reported later.
   show(["carol"]);
   expect(sounds()).toEqual([]);
+
+  show(["carol"], { deafened: true });
+  leave();
+  expect(sounds()).toEqual([]);
+  join(["carol"]);
 });

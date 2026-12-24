@@ -84,7 +84,7 @@ async function join(page) {
     throw new Error("Could not join the room: " + (await error.innerText()));
 }
 
-// Wait for the two notes about another person, up for joining and down for leaving.
+// Wait for the two notes about a person or the user, up for joining and down for leaving.
 async function heard(page, sound) {
   await page.waitForFunction(() => window.notes.length >= 2);
   const notes = await page.evaluate(() => window.notes.splice(0));
@@ -515,6 +515,7 @@ async function test(browser, desktop) {
     await b.fill("#room", room);
   }
   await join(a);
+  await heard(a, "joined");
   await join(b);
   await heard(a, "joined");
   await Promise.all([sound(a), sound(b)]);
@@ -594,7 +595,9 @@ async function test(browser, desktop) {
   await b.waitForFunction(
     () => document.querySelectorAll("#participants li").length === 1,
   );
+  await heard(a, "left");
   await join(a);
+  await heard(a, "joined");
   await sound(a);
   await leave(b);
   await heard(a, "left");
@@ -604,7 +607,9 @@ async function test(browser, desktop) {
   await b.waitForFunction(
     () => document.querySelectorAll("#participants li").length === 1,
   );
-  console.log("PASS: heard another person join and leave, but no reconnect");
+  console.log(
+    "PASS: heard the user and another person join and leave, but no reconnect",
+  );
   await joinMuted(browser, b);
   await pushToTalk(browser, b);
   await voiceActivation(browser, b);
