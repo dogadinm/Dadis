@@ -6,7 +6,7 @@ import { isValidName, parseEvent, type ChatNews } from "./lobbyProtocol";
 
 const initialTimeout = 15_000;
 const heartbeat = 25_000;
-const offline: LobbySnapshot = { phase: "offline", groups: [], error: null };
+const offline: LobbySnapshot = { phase: "offline", groups: [], calls: [], error: null };
 
 export class DadisLobby implements Lobby {
   private readonly origin: string;
@@ -50,8 +50,8 @@ export class DadisLobby implements Lobby {
     const token = this.deviceToken();
     if (!token) return this.stop("signed_out");
 
-    // Without `chat` the server hides its events, which older clients do not know.
-    const url = socketUrl(this.origin, "/v1/lobby", { name: user, chat: "1" });
+    // Without `chat` and `calls` the server hides their events, which older clients do not know.
+    const url = socketUrl(this.origin, "/v1/lobby", { name: user, chat: "1", calls: "1" });
     this.#access = { url, token };
     this.update({ ...offline, phase: "connecting" });
     this.open();
@@ -107,6 +107,7 @@ export class DadisLobby implements Lobby {
         if (this.state.phase === "reconnecting") return this.lost("connection");
         return this.update({ ...this.state, error: event.code });
       }
+      if (event.type === "calls") return this.update({ ...this.state, calls: event.calls });
       if (event.type !== "groups") {
         for (const listener of this.chatListeners) listener(event);
         return;
@@ -114,7 +115,7 @@ export class DadisLobby implements Lobby {
       // Only a valid group list confirms admission, including on reconnect.
       if (this.state.phase !== "online") this.reconnect.connected();
       this.schedulePing();
-      this.update({ phase: "online", groups: event.groups, error: null });
+      this.update({ ...this.state, phase: "online", groups: event.groups, error: null });
     };
   }
 
@@ -152,7 +153,7 @@ export class DadisLobby implements Lobby {
     if (phase === "connecting") return this.stop(error);
     this.closeSocket();
     this.timer = setTimeout(() => this.open(), this.reconnect.nextDelay());
-    this.update({ ...this.state, phase: "reconnecting", error: null });
+    this.update({ ...this.state, phase: "reconnecting", calls: [], error: null });
   }
 
   private closeSocket() {

@@ -3,15 +3,18 @@ use super::routes;
 use crate::config::{Config, LobbyConfig, Profile};
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 use axum::{
-    Router,
+    Json, Router,
     body::{Body, to_bytes},
-    http::{Request, StatusCode, header},
+    extract::Path as UrlPath,
+    http::{HeaderMap, Request, StatusCode, header},
+    routing::post,
 };
 use futures_util::{SinkExt, StreamExt};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::{
@@ -44,11 +47,17 @@ pub(super) const LIVEKIT_URL: &str = "wss://voice.example.test";
 
 /// Another start of a server with the same folder.
 pub(super) fn router(dir: &Path, profile: Profile, api_secret: &str) -> Router {
+    // Nothing answers here, so these tests never talk to a LiveKit that happens to run.
+    router_with(dir, profile, api_secret, "http://127.0.0.1:1")
+}
+
+fn router_with(dir: &Path, profile: Profile, api_secret: &str, livekit_api: &str) -> Router {
     routes(Arc::new(Config {
         profile,
         api_key: API_KEY.into(),
         api_secret: api_secret.into(),
         livekit_url: LIVEKIT_URL.into(),
+        livekit_api: livekit_api.into(),
         server_addr: String::new(),
         web_dir: None,
         lobby: LobbyConfig {
@@ -60,8 +69,12 @@ pub(super) fn router(dir: &Path, profile: Profile, api_secret: &str) -> Router {
 }
 
 pub(super) async fn server() -> Server {
+    server_with("http://127.0.0.1:1").await
+}
+
+async fn server_with(livekit_api: &str) -> Server {
     let dir = std::env::temp_dir().join(format!("dadis-lobby-{}", Uuid::new_v4()));
-    let router = router(&dir, Profile::Production, API_SECRET);
+    let router = router_with(&dir, Profile::Production, API_SECRET, livekit_api);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let app = router.clone();
@@ -253,4 +266,58 @@ async fn a_client_that_sends_too_much_is_disconnected() {
         socket.next().await.unwrap().unwrap(),
         Message::Close(Some(frame)) if u16::from(frame.code) == 1008
     ));
+}
+
+/// A LiveKit with these rooms. It answers only to a correctly signed question.
+async fn livekit(rooms: Arc<Mutex<Value>>) -> String {
+    let answer = async move |method: UrlPath<String>, headers: HeaderMap, body: Json<Value>| {
+        let token = headers[header::AUTHORIZATION].to_str().unwrap();
+        let mut rules = Validation::new(Algorithm::HS256);
+        rules.set_issuer(&[API_KEY]);
+        let key = DecodingKey::from_secret(API_SECRET.as_bytes()).unwrap();
+        let token = decode::<Value>(&token["Bearer ".len()..], &key, &rules).unwrap();
+        let grant = &token.claims["video"];
+        let rooms = rooms.lock().unwrap();
+        Json(match method.as_str() {
+            "ListRooms" => {
+                assert_eq!(grant["roomList"], true);
+                let names = rooms.as_object().unwrap().keys();
+                json!({"rooms": names.map(|name| json!({"name": name})).collect::<Vec<_>>()})
+            }
+            "ListParticipants" => {
+                assert_eq!(grant["roomAdmin"], true);
+                assert_eq!(grant["room"], body["room"]);
+                json!({"participants": rooms[body["room"].as_str().unwrap()]})
+            }
+            other => panic!("unexpected {other}"),
+        })
+    };
+    let router = Router::new().route("/twirp/livekit.RoomService/{method}", post(answer));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    format!("http://{address}")
+}
+
+#[tokio::test]
+async fn the_lobby_shows_who_is_in_a_call_to_clients_that_ask() {
+    let person = json!([{"identity": "p#123456", "name": "Вася", "joined_at_ms": "1"}]);
+    let rooms = Arc::new(Mutex::new(json!({"busy": person, "empty": []})));
+    let server = server_with(&livekit(rooms.clone()).await).await;
+    let (mut old, code) = join(&server, "Alex").await;
+    let codes = format!("dadis.lobby.v1, {code}");
+    let mut new = connect_with(&server, &codes, "calls=1").await.unwrap();
+
+    async fn until_calls(socket: &mut Socket, expected: Value) {
+        while next(socket).await != json!({"type": "calls", "calls": expected}) {}
+    }
+    let people = json!([{"id": "p", "name": "Вася"}]);
+    until_calls(&mut new, json!([{"group": "busy", "people": people}])).await;
+    *rooms.lock().unwrap() = json!({"busy": []});
+    until_calls(&mut new, json!([])).await;
+
+    // A client that has not asked gets only the groups.
+    assert_eq!(next(&mut old).await["type"], "groups");
+    old.send(Message::text("ping")).await.unwrap();
+    assert_eq!(old.next().await.unwrap().unwrap(), Message::text("pong"));
 }

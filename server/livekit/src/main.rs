@@ -3,6 +3,7 @@
 mod accounts;
 mod admin;
 mod api;
+mod calls;
 mod chat;
 mod config;
 mod database;

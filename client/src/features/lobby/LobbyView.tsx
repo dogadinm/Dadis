@@ -82,6 +82,7 @@ export function LobbyView({
     <div className="lobby-layout">
       <GroupSidebar
         groups={state.groups}
+        calls={state.calls}
         name={name}
         active={active}
         chat={chatGroup?.id}

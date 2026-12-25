@@ -1,7 +1,7 @@
 //! Messages of the shared, voice-free lobby.
 use serde::{Deserialize, Serialize};
 
-use crate::chat::ChatMessage;
+use crate::{account::Profile, chat::ChatMessage};
 
 pub const PROTOCOL: &str = "dadis.lobby.v1";
 const MAX_BYTES: usize = 1024;
@@ -11,6 +11,14 @@ const MAX_BYTES: usize = 1024;
 pub struct Group {
     pub id: String,
     pub name: String,
+}
+
+/// The people who are in the call of a group right now.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Call {
+    pub group: String,
+    pub people: Vec<Profile>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -30,6 +38,10 @@ pub enum Event {
     },
     Error {
         code: ErrorCode,
+    },
+    /// All calls with people in them. Only clients that ask for the calls get this.
+    Calls {
+        calls: Vec<Call>,
     },
     /// A new message in the chat of a group. Only clients that ask for the chat get this and
     /// `Removed`, because older ones disconnect on an unknown event.
@@ -67,7 +79,6 @@ pub fn parse(message: &str) -> Option<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::account::Profile;
 
     #[test]
     fn accepts_only_known_commands_and_fields_within_the_limit() {
@@ -108,6 +119,18 @@ mod tests {
                     code: ErrorCode::InvalidName,
                 },
                 r#"{"type":"error","code":"invalid_name"}"#,
+            ),
+            (
+                Event::Calls {
+                    calls: vec![Call {
+                        group: "1".into(),
+                        people: vec![Profile {
+                            id: "4".into(),
+                            name: "Вася".into(),
+                        }],
+                    }],
+                },
+                r#"{"type":"calls","calls":[{"group":"1","people":[{"id":"4","name":"Вася"}]}]}"#,
             ),
             (
                 Event::Message {

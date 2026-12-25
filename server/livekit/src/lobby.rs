@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use dadis_core::lobby::{Change, Groups, Visitor};
-use dadis_protocol::lobby::{Command, ErrorCode, Event, parse};
+use dadis_protocol::lobby::{Call, Command, ErrorCode, Event, parse};
 use tokio::sync::{Mutex, broadcast, watch};
 use uuid::Uuid;
 
@@ -56,13 +56,7 @@ impl Lobby {
     }
 
     /// Keep one client informed until it leaves, stops answering or loses its access.
-    /// Only a client that knows the chat has `news` about it.
-    pub async fn serve(
-        &self,
-        mut socket: WebSocket,
-        mut news: Option<broadcast::Receiver<Event>>,
-        may_stay: impl Fn() -> bool,
-    ) {
+    pub async fn serve(&self, mut socket: WebSocket, mut news: News, may_stay: impl Fn() -> bool) {
         let mut list = self.list.subscribe();
         list.mark_changed();
         let mut visitor = Visitor::default();
@@ -73,7 +67,7 @@ impl Lobby {
                     Ok(()) => Some(list.borrow_and_update().clone()),
                     Err(_) => return,
                 },
-                event = next(&mut news) => match event {
+                event = news.next() => match event {
                     Some(event) => Some(encode(&event)),
                     // The client has missed something. It connects again and reads the chat anew.
                     None => return,
@@ -136,12 +130,28 @@ impl Lobby {
     }
 }
 
-/// The next change of a chat, `None` when some were missed. Without the chat it waits forever.
-async fn next(news: &mut Option<broadcast::Receiver<Event>>) -> Option<Event> {
-    match news {
-        Some(news) => news.recv().await.ok(),
-        None => std::future::pending().await,
+/// What a client has asked for besides the groups. Older ones do not know these events.
+pub struct News {
+    pub chat: Option<broadcast::Receiver<Event>>,
+    pub calls: Option<watch::Receiver<Vec<Call>>>,
+}
+
+impl News {
+    /// The next event, `None` when some were missed. Without any wishes it waits forever.
+    async fn next(&mut self) -> Option<Event> {
+        let Self { chat, calls } = self;
+        tokio::select! {
+            Some(event) = async { Some(chat.as_mut()?.recv().await.ok()) } => event,
+            Some(event) = async { Some(next_calls(calls.as_mut()?).await) } => event,
+            else => std::future::pending().await,
+        }
     }
+}
+
+async fn next_calls(list: &mut watch::Receiver<Vec<Call>>) -> Option<Event> {
+    list.changed().await.ok()?;
+    let calls = list.borrow_and_update().clone();
+    Some(Event::Calls { calls })
 }
 
 async fn close(mut socket: WebSocket, reason: &'static str) {

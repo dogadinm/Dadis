@@ -12,6 +12,7 @@ import {
   message,
   openChat,
   screenshot,
+  seesInCall,
   signIn,
   signOut,
   write,
@@ -302,6 +303,15 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await b.click("#mic-btn");
     await sound(a);
     const c = await client("Charlie");
+    // Nothing is captured or played, but the people in the call are already visible.
+    await seesInCall(c, room, ["Alice", "Bob"]);
+    await assertSilent(c);
+    await screenshot(c, "people-in-call");
+    if (process.env.DADIS_TEST_SCREENSHOTS) {
+      await c.setViewportSize({ width: 410, height: 520 });
+      await screenshot(c, "people-in-call-small");
+      await c.setViewportSize({ width: 850, height: 620 });
+    }
     await checkKeys(c, "Charlie");
     await c.evaluate(() => (window.signals = window.signals.slice(-1)));
     await join(c, room);
@@ -316,9 +326,16 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
         ),
       ),
     );
+    await Promise.all(
+      [a, b, c].map((page) =>
+        seesInCall(page, room, ["Alice", "Bob", "Charlie"]),
+      ),
+    );
     await leave(c);
     await silentAgain(c);
+    await seesInCall(c, room, ["Alice", "Bob"]);
     await interrupt(c, "Charlie", "/v1/lobby");
+    await seesInCall(c, room, ["Alice", "Bob"]);
     await c.waitForSelector("button.group-link:enabled");
     assert.equal(await c.evaluate(() => window.captures), 1);
     await Promise.all([sound(a), sound(b)]);
@@ -383,7 +400,7 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     }
     assert.deepEqual(errors, []);
     console.log(
-      "OK. Three Dadis clients, silent lobby, group sync, muted join, voice activation, sensitivity, deafen, push-to-talk, lobby and voice recovery, chat with history, active group deletion and logout.",
+      "OK. Three Dadis clients, silent lobby, group sync, people in a call, muted join, voice activation, sensitivity, deafen, push-to-talk, lobby and voice recovery, chat with history, active group deletion and logout.",
     );
   }
   try {

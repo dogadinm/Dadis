@@ -124,6 +124,31 @@
   color: var(--coral);
   background: #ff8ea018;
 }
+.group-row {
+  flex-wrap: wrap;
+}
+.group-people {
+  flex-basis: 100%;
+  min-width: 0;
+  list-style: none;
+  padding: 0 10px 7px 13px;
+}
+.group-people li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 27px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.group-people img {
+  width: 21px;
+}
+.group-people span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
 .group-link:focus-visible {
   outline-offset: -2px;
   border-radius: 10px;
@@ -295,6 +320,15 @@
   }
   .group-row + .group-row {
     margin-top: 0;
+  }
+  .group-people {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+  .group-people li {
+    min-width: 0;
+    gap: 6px;
   }
   .lobby-identity {
     grid-column: span 2;

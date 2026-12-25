@@ -65,6 +65,18 @@ export async function leave(page) {
   await page.waitForFunction(() => !document.querySelector("audio"));
 }
 
+// Wait until the sidebar shows exactly these people in the call of a group.
+export async function seesInCall(page, group, names) {
+  await page.waitForFunction(
+    ({ label, names }) => {
+      const list = document.querySelector(`ul[aria-label="${label}"]`);
+      const people = [...(list?.children ?? [])].map((row) => row.textContent);
+      return people.join() === names.join();
+    },
+    { label: `В звонке «${group}»`, names },
+  );
+}
+
 export async function openChat(page, group) {
   await page.click(`button[aria-label="Чат группы «${group}»"]`);
   await page.waitForSelector("#chat-text");

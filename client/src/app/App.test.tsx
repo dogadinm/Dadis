@@ -118,6 +118,7 @@ function friendsLobby() {
   const snapshot = {
     phase: "online" as const,
     groups: [{ id: "group-id", name: "Друзья" }],
+    calls: [],
     error: null,
   };
   return {

@@ -1,4 +1,11 @@
-import type { ChatMessage, Group, LobbyErrorCode, LobbyEvent } from "../../shared/protocol.generated";
+import type {
+  Call,
+  ChatMessage,
+  Group,
+  LobbyErrorCode,
+  LobbyEvent,
+  Profile,
+} from "../../shared/protocol.generated";
 import { GROUP_LIMIT, hasControlCharacters, NAME_LIMIT } from "../../shared/validation";
 
 // Changes in the chats of all groups.
@@ -35,14 +42,25 @@ function isGroup(value: unknown): value is Group {
   );
 }
 
+function isPerson(value: unknown): value is Profile {
+  if (!value || typeof value !== "object") return false;
+  const { id, name } = value as Partial<Profile>;
+  return typeof id === "string" && typeof name === "string";
+}
+
+function isCall(value: unknown): value is Call {
+  if (!value || typeof value !== "object") return false;
+  const { group, people } = value as Partial<Call>;
+  return typeof group === "string" && Array.isArray(people) && people.every(isPerson);
+}
+
 export function isMessage(value: unknown): value is ChatMessage {
   if (!value || typeof value !== "object") return false;
   const { id, number, author, text, sent_at } = value as Partial<ChatMessage>;
   return (
     typeof id === "string" &&
     Number.isSafeInteger(number) &&
-    typeof author?.id === "string" &&
-    typeof author.name === "string" &&
+    isPerson(author) &&
     typeof text === "string" &&
     Number.isSafeInteger(sent_at)
   );
@@ -63,12 +81,15 @@ export function parseEvent(data: unknown): LobbyEvent | null | undefined {
     return;
   }
   if (!message || typeof message !== "object") return;
-  const { type, groups, code, group, id } = message;
+  const { type, groups, calls, code, group, id } = message;
   switch (type) {
     case "groups":
       if (!Array.isArray(groups) || groups.length > GROUP_LIMIT || !groups.every(isGroup)) return;
       if (new Set(groups.map((group) => group.id)).size !== groups.length) return;
       return { type, groups: groups.map(({ id, name }) => ({ id, name })) };
+    case "calls":
+      if (!Array.isArray(calls) || !calls.every(isCall)) return;
+      return { type, calls };
     case "error":
       if (typeof code !== "string") return;
       return { type, code: isErrorCode(code) ? code : "server" };

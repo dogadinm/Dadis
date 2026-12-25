@@ -7,6 +7,8 @@ use axum::http::Uri;
 use dadis_core::access::lobby_key;
 
 const DEFAULT_WEB_DIR: &str = "client/dist";
+/// LiveKit runs on the same computer. Its administrative API is closed to the internet.
+const LIVEKIT_API: &str = "http://127.0.0.1:7880";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Profile {
@@ -34,7 +36,10 @@ impl Profile {
 /// Server settings shared by the API handlers. Never log the full configuration.
 pub struct Config {
     pub profile: Profile,
+    /// Where clients find LiveKit.
     pub livekit_url: String,
+    /// Where this server finds it.
+    pub livekit_api: String,
     pub api_key: String,
     pub api_secret: String,
     pub server_addr: String,
@@ -71,6 +76,7 @@ impl Config {
         let config = Self {
             profile,
             livekit_url: required("LIVEKIT_URL")?,
+            livekit_api: LIVEKIT_API.into(),
             api_key: required("LIVEKIT_API_KEY")?,
             api_secret: required("LIVEKIT_API_SECRET")?,
             server_addr: optional("SERVER_ADDR", "127.0.0.1:3000"),
@@ -193,6 +199,7 @@ mod tests {
         Config {
             profile: Profile::Development,
             livekit_url: "wss://livekit.example.test".into(),
+            livekit_api: LIVEKIT_API.into(),
             api_key: "test-key".into(),
             api_secret: "test-only-signing-key-with-32-bytes".into(),
             server_addr: "127.0.0.1:0".into(),

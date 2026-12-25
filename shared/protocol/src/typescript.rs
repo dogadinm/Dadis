@@ -18,6 +18,7 @@ fn generate() -> String {
     );
     for declaration in [
         lobby::Group::decl(&config),
+        lobby::Call::decl(&config),
         lobby::Command::decl(&config),
         lobby::Event::decl(&config),
         lobby::ErrorCode::decl(&config),

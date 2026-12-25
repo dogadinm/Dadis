@@ -2,11 +2,12 @@ import { useRef } from "react";
 import { AudioLines, House, MessageSquare, Plus, Trash2, Volume2 } from "lucide-react";
 import { Avatar } from "../../shared/Avatar";
 import { GroupDialog, type GroupDialogHandle } from "./GroupDialog";
-import type { Group } from "./Lobby";
+import type { Call, Group } from "./Lobby";
 
 interface GroupSidebarProps {
   name: string;
   groups: readonly Group[];
+  calls: readonly Call[];
   active?: string;
   // The group whose chat is open.
   chat?: string;
@@ -22,6 +23,7 @@ interface GroupSidebarProps {
 export function GroupSidebar({
   name,
   groups,
+  calls,
   active,
   chat,
   offline,
@@ -59,6 +61,7 @@ export function GroupSidebar({
         {groups.length === 0 && <li className="no-groups">Пока нет групп</li>}
         {groups.map((group) => {
           const current = active === group.id;
+          const people = calls.find((call) => call.group === group.id)?.people;
           return (
             <li key={group.id} className={current ? "group-row selected" : "group-row"}>
               <button
@@ -89,6 +92,16 @@ export function GroupSidebar({
               >
                 <Trash2 size={15} />
               </button>
+              {people && (
+                <ul className="group-people" aria-label={`В звонке «${group.name}»`}>
+                  {people.map(({ id, name }) => (
+                    <li key={id} title={name}>
+                      <Avatar name={name} />
+                      <span>{name}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           );
         })}

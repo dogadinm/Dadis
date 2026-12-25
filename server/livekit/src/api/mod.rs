@@ -1,6 +1,9 @@
 //! HTTP routes: accounts, the lobby, chats, room tokens and updates, independent of static file hosting.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Weak},
+    time::Duration,
+};
 
 use axum::{
     Json, Router,
@@ -19,10 +22,11 @@ use tower_http::cors::CorsLayer;
 
 use crate::{
     accounts::Accounts,
+    calls::Calls,
     chat::Chat,
     config::{Config, Profile},
     database::Database,
-    lobby::Lobby,
+    lobby::{Lobby, News},
     token,
 };
 
@@ -32,12 +36,15 @@ mod updates;
 
 /// How often the server looks for groups that the owner has restored.
 const REFRESH: Duration = Duration::from_secs(60);
+/// How often the server looks who is in the calls.
+const CALLS_REFRESH: Duration = Duration::from_secs(1);
 
 struct App {
     config: Arc<Config>,
     lobby: Lobby,
     accounts: Accounts,
     chat: Chat,
+    calls: Calls,
 }
 
 pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
@@ -70,6 +77,7 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
         lobby: Lobby::open(config.lobby.key.clone(), db.clone())?,
         accounts: Accounts::new(db.clone()),
         chat: Chat::new(db),
+        calls: Calls::new(config.clone()),
         config,
     });
     let running = Arc::downgrade(&app);
@@ -80,6 +88,7 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
             tokio::time::sleep(REFRESH).await;
         }
     });
+    tokio::spawn(watch_calls(Arc::downgrade(&app)));
     Ok(Router::new()
         .route("/health", get(async || "ok"))
         .route("/api/token", get(get_token).layer(cors))
@@ -90,16 +99,33 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
         .merge(updates::routes(app, updates)))
 }
 
-/// Clients that show the chat add `chat=1`. Older ones do not know its events.
+async fn watch_calls(running: Weak<App>) {
+    let mut failed = false;
+    while let Some(app) = running.upgrade() {
+        let result = app.calls.refresh().await;
+        drop(app);
+        // One line for a failure, not one every second.
+        if let Err(error) = &result
+            && !failed
+        {
+            tracing::warn!("LiveKit не сообщает, кто в звонках: {error:#}");
+        }
+        failed = result.is_err();
+        tokio::time::sleep(CALLS_REFRESH).await;
+    }
+}
+
+/// Clients that show the chat add `chat=1`, and those that show who is in a call add `calls=1`.
 #[derive(Deserialize)]
 struct LobbyQuery {
     chat: Option<String>,
+    calls: Option<String>,
 }
 
 /// Open the shared list of groups for a computer that is signed in to an account.
 async fn join_lobby(
     State(app): State<Arc<App>>,
-    Query(LobbyQuery { chat }): Query<LobbyQuery>,
+    Query(LobbyQuery { chat, calls }): Query<LobbyQuery>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
@@ -115,7 +141,10 @@ async fn join_lobby(
         .on_upgrade(async move |socket| {
             // A failure of the database is not a reason to throw everyone out.
             let may_stay = || app.accounts.find(&device) != Err(ErrorCode::SignedOut);
-            let news = chat.is_some().then(|| app.chat.news());
+            let news = News {
+                chat: chat.is_some().then(|| app.chat.news()),
+                calls: calls.is_some().then(|| app.calls.watch()),
+            };
             app.lobby.serve(socket, news, may_stay).await;
         })
 }

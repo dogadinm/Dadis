@@ -1,6 +1,6 @@
-import type { Group, LobbyErrorCode } from "../../shared/protocol.generated";
+import type { Call, Group, LobbyErrorCode } from "../../shared/protocol.generated";
 
-export type { Group };
+export type { Call, Group };
 
 // Codes sent by the server plus failures detected by the client itself.
 export type LobbyError = LobbyErrorCode | "signed_out" | "connection" | "timeout";
@@ -8,6 +8,8 @@ export type LobbyError = LobbyErrorCode | "signed_out" | "connection" | "timeout
 export interface LobbySnapshot {
   readonly phase: "offline" | "connecting" | "online" | "reconnecting";
   readonly groups: readonly Group[];
+  // Who is in the calls right now. Empty while the lobby has no connection.
+  readonly calls: readonly Call[];
   readonly error: LobbyError | null;
 }
 
