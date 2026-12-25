@@ -67,12 +67,19 @@ it("admits only after a group list and keeps credentials out of the URL and all 
     ["name", "A + Б"],
     ["chat", "1"],
     ["calls", "1"],
+    ["online", "1"],
   ]);
   expect(socket.protocols).toEqual(["dadis.lobby.v1", key]);
-  expect(getSnapshot()).toEqual({ phase: "connecting", groups: [], calls: [], error: null });
+  expect(getSnapshot()).toEqual({ phase: "connecting", groups: [], calls: [], online: [], error: null });
   expect(voiceToken(group.id)).toBeUndefined();
   socket.emit({ type: "groups", groups: [{ ...group, unknown: key }] });
-  expect(getSnapshot()).toEqual({ phase: "online", groups: [group], calls: [], error: null });
+  expect(getSnapshot()).toEqual({
+    phase: "online",
+    groups: [group],
+    calls: [],
+    online: [],
+    error: null,
+  });
   expect(voiceToken(group.id)).toBe(key);
   expect(voiceToken("unknown")).toBeUndefined();
   expect(socket.send).not.toHaveBeenCalled();
@@ -87,7 +94,7 @@ it("limits unencrypted WebSockets to loopback", () => {
   expect(() => new DadisLobby("http://example.test", () => key)).toThrow();
   lobby = new DadisLobby("http://127.0.0.1:3000", () => key);
   join();
-  expect(sockets[0].url).toBe("ws://127.0.0.1:3000/v1/lobby?name=Alex&chat=1&calls=1");
+  expect(sockets[0].url).toBe("ws://127.0.0.1:3000/v1/lobby?name=Alex&chat=1&calls=1&online=1");
 });
 
 it("does not connect without a signed-in account or a valid name", () => {
@@ -116,6 +123,7 @@ it("uses server-authoritative groups and exposes command errors without dropping
     phase: "online",
     groups: [group],
     calls: [],
+    online: [],
     error: "duplicate",
   });
   lobby.remove(group.id);
@@ -140,6 +148,7 @@ it("rejects malformed group data without retaining stale credentials or arbitrar
       phase: "offline",
       groups: [],
       calls: [],
+      online: [],
       error: "invalid_message",
     });
     expect(lobby.voiceToken(group.id)).toBeUndefined();
@@ -165,6 +174,18 @@ it("shows who is in the calls until the connection is lost", () => {
   expect(lobby.getSnapshot()).toMatchObject({ phase: "offline", calls: [] });
 });
 
+it("shows who has Dadis open until the connection is lost", () => {
+  const people = [{ id: "bob", name: "Боб" }];
+  const socket = join();
+  socket.emit({ type: "online", people });
+  expect(lobby.getSnapshot()).toMatchObject({ phase: "online", online: people });
+  socket.onclose?.();
+  expect(lobby.getSnapshot()).toMatchObject({ phase: "reconnecting", online: [] });
+  vi.advanceTimersByTime(500);
+  sockets[1].emit({ type: "online", people: [{ id: "bob" }] });
+  expect(lobby.getSnapshot()).toMatchObject({ phase: "offline", online: [] });
+});
+
 it("pings also while the groups change often", () => {
   const socket = join();
   for (let i = 0; i < 3; i++) {
@@ -180,7 +201,13 @@ it("ignores what only a newer version knows", () => {
   socket.emit({ type: "presence", people: [] });
   expect(lobby.getSnapshot()).toBe(state);
   socket.emit({ type: "error", code: "unknown" });
-  expect(lobby.getSnapshot()).toEqual({ phase: "online", groups: [group], calls: [], error: "server" });
+  expect(lobby.getSnapshot()).toEqual({
+    phase: "online",
+    groups: [group],
+    calls: [],
+    online: [],
+    error: "server",
+  });
 });
 
 it("redacts constructor errors and does not retry rejected initial credentials", () => {
@@ -193,7 +220,13 @@ it("redacts constructor errors and does not retry rejected initial credentials",
     },
   );
   lobby.connect("Alex");
-  expect(lobby.getSnapshot()).toEqual({ phase: "offline", groups: [], calls: [], error: "connection" });
+  expect(lobby.getSnapshot()).toEqual({
+    phase: "offline",
+    groups: [],
+    calls: [],
+    online: [],
+    error: "connection",
+  });
   vi.stubGlobal("WebSocket", Socket);
   lobby.connect("Alex");
   sockets[0].onerror?.();
@@ -207,7 +240,13 @@ it("times out a silent initial connection even if a stray pong arrives", () => {
   lobby.connect("Alex");
   sockets[0].onmessage?.({ data: "pong" });
   vi.advanceTimersByTime(15_000);
-  expect(lobby.getSnapshot()).toEqual({ phase: "offline", groups: [], calls: [], error: "timeout" });
+  expect(lobby.getSnapshot()).toEqual({
+    phase: "offline",
+    groups: [],
+    calls: [],
+    online: [],
+    error: "timeout",
+  });
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -219,6 +258,7 @@ it("preserves the sidebar during a brief outage, clears voice access and never r
     phase: "reconnecting",
     groups: [group],
     calls: [],
+    online: [],
     error: null,
   });
   expect(lobby.voiceToken(group.id)).toBeUndefined();
@@ -228,7 +268,13 @@ it("preserves the sidebar during a brief outage, clears voice access and never r
   const next = sockets[1];
   expect(next.protocols).toEqual(socket.protocols);
   next.emit({ type: "groups", groups: [] });
-  expect(lobby.getSnapshot()).toEqual({ phase: "online", groups: [], calls: [], error: null });
+  expect(lobby.getSnapshot()).toEqual({
+    phase: "online",
+    groups: [],
+    calls: [],
+    online: [],
+    error: null,
+  });
   expect(next.send).not.toHaveBeenCalled();
 });
 
@@ -257,6 +303,7 @@ it("closes failed sends and keeps trying until the server is back", () => {
       phase: "reconnecting",
       groups: [group],
       calls: [],
+      online: [],
       error: null,
     });
     expect(checkAccount).toHaveBeenCalledTimes(i + 1);
@@ -279,7 +326,13 @@ it("checks idle sockets for ping/pong and cancels recovery on logout", () => {
   lobby.disconnect();
   vi.runAllTimers();
   expect(sockets).toHaveLength(1);
-  expect(lobby.getSnapshot()).toEqual({ phase: "offline", groups: [], calls: [], error: null });
+  expect(lobby.getSnapshot()).toEqual({
+    phase: "offline",
+    groups: [],
+    calls: [],
+    online: [],
+    error: null,
+  });
 });
 
 it("cancels a pending connection and ignores events from a previous login", () => {

@@ -1,6 +1,6 @@
-import type { Call, Group, LobbyErrorCode } from "../../shared/protocol.generated";
+import type { Call, Group, LobbyErrorCode, Profile } from "../../shared/protocol.generated";
 
-export type { Call, Group };
+export type { Call, Group, Profile };
 
 // Codes sent by the server plus failures detected by the client itself.
 export type LobbyError = LobbyErrorCode | "signed_out" | "connection" | "timeout";
@@ -10,6 +10,8 @@ export interface LobbySnapshot {
   readonly groups: readonly Group[];
   // Who is in the calls right now. Empty while the lobby has no connection.
   readonly calls: readonly Call[];
+  // Everyone who has Dadis open, also those in a call. Empty while the lobby has no connection.
+  readonly online: readonly Profile[];
   readonly error: LobbyError | null;
 }
 

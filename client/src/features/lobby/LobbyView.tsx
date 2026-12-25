@@ -83,6 +83,7 @@ export function LobbyView({
       <GroupSidebar
         groups={state.groups}
         calls={state.calls}
+        online={state.online}
         name={name}
         active={active}
         chat={chatGroup?.id}

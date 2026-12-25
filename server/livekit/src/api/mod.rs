@@ -27,6 +27,7 @@ use crate::{
     config::{Config, Profile},
     database::Database,
     lobby::{Lobby, News},
+    online::Online,
     token,
 };
 
@@ -49,6 +50,7 @@ struct App {
     accounts: Accounts,
     chat: Chat,
     calls: Calls,
+    online: Online,
 }
 
 pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
@@ -83,6 +85,7 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
         accounts: Accounts::new(db.clone()),
         chat: Chat::new(db),
         calls: Calls::new(config.clone()),
+        online: Online::default(),
         config,
     });
     let running = Arc::downgrade(&app);
@@ -124,23 +127,26 @@ async fn watch_calls(running: Weak<App>) {
     }
 }
 
-/// Clients that show the chat add `chat=1`, and those that show who is in a call add `calls=1`.
+/// Clients that show the chat add `chat=1`, those that show who is in a call add `calls=1`, and
+/// those that show who has Dadis open add `online=1`.
 #[derive(Deserialize)]
 struct LobbyQuery {
     chat: Option<String>,
     calls: Option<String>,
+    online: Option<String>,
 }
 
 /// Open the shared list of groups for a computer that is signed in to an account.
 async fn join_lobby(
     State(app): State<Arc<App>>,
-    Query(LobbyQuery { chat, calls }): Query<LobbyQuery>,
+    Query(query): Query<LobbyQuery>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
     let protocols = text(&headers, header::SEC_WEBSOCKET_PROTOCOL);
     let device = account_key::offered(protocols, PROTOCOL).map(str::to_owned);
-    let Some(device) = device.filter(|device| app.accounts.find(device).is_ok()) else {
+    let known = device.and_then(|device| Some((app.accounts.find(&device).ok()?, device)));
+    let Some((person, device)) = known else {
         tracing::warn!("отказано во входе в лобби");
         return StatusCode::FORBIDDEN.into_response();
     };
@@ -153,9 +159,12 @@ async fn join_lobby(
         .on_upgrade(async move |socket| {
             // A failure of the database is not a reason to throw everyone out.
             let may_stay = || app.accounts.find(&device) != Err(ErrorCode::SignedOut);
+            // Everyone counts, also with an old Dadis that does not show the others.
+            let _present = app.online.enter(person);
             let news = News {
-                chat: chat.is_some().then(|| app.chat.news()),
-                calls: calls.is_some().then(|| app.calls.watch()),
+                chat: query.chat.is_some().then(|| app.chat.news()),
+                calls: query.calls.is_some().then(|| app.calls.watch()),
+                online: query.online.is_some().then(|| app.online.watch()),
             };
             app.lobby.serve(socket, news, may_stay).await;
         })

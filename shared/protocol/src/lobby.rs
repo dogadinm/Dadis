@@ -43,6 +43,10 @@ pub enum Event {
     Calls {
         calls: Vec<Call>,
     },
+    /// Everyone who has Dadis open, also those in a call. Only clients that ask for it get this.
+    Online {
+        people: Vec<Profile>,
+    },
     /// A new message in the chat of a group. Only clients that ask for the chat get this and
     /// `Removed`, because older ones disconnect on an unknown event.
     Message {
@@ -131,6 +135,15 @@ mod tests {
                     }],
                 },
                 r#"{"type":"calls","calls":[{"group":"1","people":[{"id":"4","name":"Вася"}]}]}"#,
+            ),
+            (
+                Event::Online {
+                    people: vec![Profile {
+                        id: "4".into(),
+                        name: "Вася".into(),
+                    }],
+                },
+                r#"{"type":"online","people":[{"id":"4","name":"Вася"}]}"#,
             ),
             (
                 Event::Message {

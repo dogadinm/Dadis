@@ -2,12 +2,13 @@ import { useRef } from "react";
 import { AudioLines, House, MessageSquare, Plus, Trash2, Volume2 } from "lucide-react";
 import { Avatar } from "../../shared/Avatar";
 import { GroupDialog, type GroupDialogHandle } from "./GroupDialog";
-import type { Call, Group } from "./Lobby";
+import type { Call, Group, Profile } from "./Lobby";
 
 interface GroupSidebarProps {
   name: string;
   groups: readonly Group[];
   calls: readonly Call[];
+  online: readonly Profile[];
   active?: string;
   // The group whose chat is open.
   chat?: string;
@@ -20,10 +21,25 @@ interface GroupSidebarProps {
   onDelete: (id: string) => void;
 }
 
+function People({ label, people }: { label: string; people: readonly Profile[] }) {
+  if (people.length === 0) return null;
+  return (
+    <ul className="group-people" aria-label={label}>
+      {people.map(({ id, name }) => (
+        <li key={id} title={name}>
+          <Avatar name={name} />
+          <span>{name}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function GroupSidebar({
   name,
   groups,
   calls,
+  online,
   active,
   chat,
   offline,
@@ -35,6 +51,7 @@ export function GroupSidebar({
   onDelete,
 }: GroupSidebarProps) {
   const dialog = useRef<GroupDialogHandle>(null);
+  const talking = new Set(calls.flatMap((call) => call.people.map((person) => person.id)));
   return (
     <aside className="group-sidebar" aria-label="Голосовые группы">
       <button
@@ -45,6 +62,7 @@ export function GroupSidebar({
         <House size={18} />
         Лобби
       </button>
+      <People label="В лобби" people={online.filter((person) => !talking.has(person.id))} />
       <div className="group-heading">
         <h2>Группы</h2>
         <button
@@ -61,7 +79,7 @@ export function GroupSidebar({
         {groups.length === 0 && <li className="no-groups">Пока нет групп</li>}
         {groups.map((group) => {
           const current = active === group.id;
-          const people = calls.find((call) => call.group === group.id)?.people;
+          const call = calls.find((call) => call.group === group.id);
           return (
             <li key={group.id} className={current ? "group-row selected" : "group-row"}>
               <button
@@ -92,16 +110,7 @@ export function GroupSidebar({
               >
                 <Trash2 size={15} />
               </button>
-              {people && (
-                <ul className="group-people" aria-label={`В звонке «${group.name}»`}>
-                  {people.map(({ id, name }) => (
-                    <li key={id} title={name}>
-                      <Avatar name={name} />
-                      <span>{name}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <People label={`В звонке «${group.name}»`} people={call?.people ?? []} />
             </li>
           );
         })}

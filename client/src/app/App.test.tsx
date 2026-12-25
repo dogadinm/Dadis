@@ -119,6 +119,7 @@ function friendsLobby() {
     phase: "online" as const,
     groups: [{ id: "group-id", name: "Друзья" }],
     calls: [],
+    online: [],
     error: null,
   };
   return {

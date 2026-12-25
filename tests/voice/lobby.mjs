@@ -13,6 +13,7 @@ import {
   openChat,
   screenshot,
   seesInCall,
+  seesInLobby,
   signIn,
   signOut,
   write,
@@ -322,6 +323,9 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await createGroup(a, room);
     await groupButton(b, room).waitFor();
     await Promise.all([assertSilent(a), assertSilent(b)]);
+    await Promise.all(
+      [a, b].map((page) => seesInLobby(page, ["Alice", "Bob"])),
+    );
     await screenshot(b, "lobby");
     const group = await writeHistory(55);
     await join(a, room);
@@ -339,6 +343,8 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     const c = await client("Charlie");
     // Nothing is captured or played, but the people in the call are already visible.
     await seesInCall(c, room, ["Alice", "Bob"]);
+    // The computers without a window have closed their connections.
+    await seesInLobby(c, ["Charlie"]);
     await assertSilent(c);
     await screenshot(c, "people-in-call");
     if (process.env.DADIS_TEST_SCREENSHOTS) {
@@ -365,9 +371,11 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
         seesInCall(page, room, ["Alice", "Bob", "Charlie"]),
       ),
     );
+    await seesInLobby(a, []);
     await leave(c);
     await silentAgain(c);
     await seesInCall(c, room, ["Alice", "Bob"]);
+    await seesInLobby(a, ["Charlie"]);
     await interrupt(c, "Charlie", "/v1/lobby");
     await seesInCall(c, room, ["Alice", "Bob"]);
     await c.waitForSelector("button.group-link:enabled");

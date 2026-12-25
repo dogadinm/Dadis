@@ -345,6 +345,39 @@ async fn the_lobby_shows_who_is_in_a_call_to_clients_that_ask() {
     assert_eq!(old.next().await.unwrap().unwrap(), Message::text("pong"));
 }
 
+async fn until_online(socket: &mut Socket, people: &[&Value]) {
+    let expected = json!({"type": "online", "people": people});
+    while next(socket).await != expected {}
+}
+
+#[tokio::test]
+async fn the_lobby_shows_who_has_dadis_open_to_clients_that_ask() {
+    let server = server().await;
+    let alex = register(&server.router, "Alex").await;
+    let mut vasya = register(&server.router, "Вася").await;
+    let codes = |account: &Value| format!("dadis.lobby.v1, {}", device(account));
+    let mut new = connect_with(&server, &codes(&alex), "online=1")
+        .await
+        .unwrap();
+    until_online(&mut new, &[&alex["profile"]]).await;
+
+    // An old Dadis does not get the list, but the others see the person.
+    let mut old = connect(&server, &codes(&vasya)).await.unwrap();
+    until_online(&mut new, &[&alex["profile"], &vasya["profile"]]).await;
+    let name = json!({"name": "Василий"});
+    let route = "PATCH /v1/account";
+    let (_, renamed) = call(&server.router, route, &device(&vasya), name).await;
+    vasya["profile"] = renamed;
+    until_online(&mut new, &[&alex["profile"], &vasya["profile"]]).await;
+
+    assert_eq!(next(&mut old).await["type"], "groups");
+    old.send(Message::text("ping")).await.unwrap();
+    assert_eq!(old.next().await.unwrap().unwrap(), Message::text("pong"));
+    // Windows closes the connection of a program that was closed.
+    drop(old);
+    until_online(&mut new, &[&alex["profile"]]).await;
+}
+
 #[tokio::test]
 async fn whoever_has_lost_access_is_removed_from_the_call() {
     let rooms = Arc::new(Mutex::new(json!({})));

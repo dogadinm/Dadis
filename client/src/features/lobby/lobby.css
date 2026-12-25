@@ -133,6 +133,13 @@
   list-style: none;
   padding: 0 10px 7px 13px;
 }
+/* The people in the lobby. However many there are, the groups below them stay reachable. */
+.group-sidebar > .group-people {
+  flex: none;
+  max-height: 35%;
+  overflow: auto;
+  padding-top: 4px;
+}
 .group-people li {
   display: flex;
   align-items: center;
@@ -325,6 +332,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0 10px;
+  }
+  .group-sidebar > .group-people {
+    grid-area: 2 / span 2;
+    max-height: 62px;
   }
   .group-people li {
     min-width: 0;

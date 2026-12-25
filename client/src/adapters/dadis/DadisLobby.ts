@@ -6,7 +6,7 @@ import { isValidName, parseEvent, type ChatNews } from "./lobbyProtocol";
 
 const initialTimeout = 15_000;
 const heartbeat = 25_000;
-const offline: LobbySnapshot = { phase: "offline", groups: [], calls: [], error: null };
+const offline: LobbySnapshot = { phase: "offline", groups: [], calls: [], online: [], error: null };
 
 export class DadisLobby implements Lobby {
   private readonly origin: string;
@@ -50,8 +50,9 @@ export class DadisLobby implements Lobby {
     const token = this.deviceToken();
     if (!token) return this.stop("signed_out");
 
-    // Without `chat` and `calls` the server hides their events, which older clients do not know.
-    const url = socketUrl(this.origin, "/v1/lobby", { name: user, chat: "1", calls: "1" });
+    // The server sends these events only to clients that ask, because older ones do not know them.
+    const wishes = { chat: "1", calls: "1", online: "1" };
+    const url = socketUrl(this.origin, "/v1/lobby", { name: user, ...wishes });
     this.#access = { url, token };
     this.update({ ...offline, phase: "connecting" });
     this.open();
@@ -108,6 +109,7 @@ export class DadisLobby implements Lobby {
         return this.update({ ...this.state, error: event.code });
       }
       if (event.type === "calls") return this.update({ ...this.state, calls: event.calls });
+      if (event.type === "online") return this.update({ ...this.state, online: event.people });
       if (event.type !== "groups") {
         for (const listener of this.chatListeners) listener(event);
         return;
@@ -156,7 +158,7 @@ export class DadisLobby implements Lobby {
     if (phase === "connecting") return this.stop(error);
     this.closeSocket();
     this.timer = setTimeout(() => this.open(), this.reconnect.nextDelay());
-    this.update({ ...this.state, phase: "reconnecting", calls: [], error: null });
+    this.update({ ...this.state, phase: "reconnecting", calls: [], online: [], error: null });
   }
 
   private closeSocket() {

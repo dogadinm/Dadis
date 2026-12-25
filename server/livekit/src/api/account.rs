@@ -94,7 +94,9 @@ async fn rename(
     headers: HeaderMap,
     Json(AccountName { name }): Json<AccountName>,
 ) -> Answer<Profile> {
-    Ok(Private(app.accounts.rename(device(&headers)?, &name)?))
+    let person = app.accounts.rename(device(&headers)?, &name)?;
+    app.online.rename(&person);
+    Ok(Private(person))
 }
 
 async fn replace_key(State(app): Friends, headers: HeaderMap) -> Answer<AccountKey> {

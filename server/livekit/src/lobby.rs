@@ -11,7 +11,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{database::Database, groups, now_ms};
+use crate::{database::Database, groups, now_ms, online};
 
 /// Clients ping every 25 seconds. A lost network does not close the connection by itself.
 const SILENCE_LIMIT: Duration = Duration::from_secs(150);
@@ -157,15 +157,23 @@ enum Next {
 pub struct News {
     pub chat: Option<broadcast::Receiver<Event>>,
     pub calls: Option<watch::Receiver<Vec<Call>>>,
+    pub online: Option<online::News>,
 }
 
 impl News {
     /// The next event, `None` when some were missed. Without any wishes it waits forever.
     async fn next(&mut self) -> Option<Event> {
-        let Self { chat, calls } = self;
+        let Self {
+            chat,
+            calls,
+            online,
+        } = self;
         tokio::select! {
             Some(event) = async { Some(chat.as_mut()?.recv().await.ok()) } => event,
             Some(event) = async { Some(next_calls(calls.as_mut()?).await) } => event,
+            Some(people) = async { Some(online.as_mut()?.next().await) } => {
+                people.map(|people| Event::Online { people })
+            }
             else => std::future::pending().await,
         }
     }

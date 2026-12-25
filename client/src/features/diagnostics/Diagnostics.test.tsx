@@ -139,7 +139,7 @@ it("counts an interruption once and does not repeat the same error", async () =>
 });
 
 function watchLobby(diagnostics: Diagnostics) {
-  let state: LobbySnapshot = { phase: "offline", groups: [], calls: [], error: null };
+  let state: LobbySnapshot = { phase: "offline", groups: [], calls: [], online: [], error: null };
   let changed = () => {};
   diagnostics.watchLobby({
     getSnapshot: () => state,

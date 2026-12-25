@@ -44,7 +44,7 @@ beforeEach(() => {
     const [status, value] = await Promise.race([answer, aborted]);
     return new Response(status === 204 ? null : JSON.stringify(value), { status });
   });
-  let state: LobbySnapshot = { phase: "online", groups: [], calls: [], error: null };
+  let state: LobbySnapshot = { phase: "online", groups: [], calls: [], online: [], error: null };
   const listeners = new Set<() => void>();
   chat = new DadisChat(origin, () => token, {
     getSnapshot: () => state,

@@ -9,7 +9,7 @@ export type Call = { group: string, people: Array<Profile>, };
 
 export type LobbyCommand = { "type": "create", name: string, } | { "type": "delete", id: string, };
 
-export type LobbyEvent = { "type": "groups", groups: Array<Group>, } | { "type": "error", code: LobbyErrorCode, } | { "type": "calls", calls: Array<Call>, } | { "type": "message", group: string, message: ChatMessage, } | { "type": "removed", group: string, id: string, };
+export type LobbyEvent = { "type": "groups", groups: Array<Group>, } | { "type": "error", code: LobbyErrorCode, } | { "type": "calls", calls: Array<Call>, } | { "type": "online", people: Array<Profile>, } | { "type": "message", group: string, message: ChatMessage, } | { "type": "removed", group: string, id: string, };
 
 export type LobbyErrorCode = "invalid_name" | "duplicate" | "limit" | "missing" | "invalid_message" | "rate_limited" | "server";
 

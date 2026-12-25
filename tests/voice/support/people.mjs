@@ -66,14 +66,23 @@ export async function leave(page) {
 }
 
 // Wait until the sidebar shows exactly these people in the call of a group.
-export async function seesInCall(page, group, names) {
+export function seesInCall(page, group, names) {
+  return seesPeople(page, `В звонке «${group}»`, names);
+}
+
+// The same for the people who have Dadis open but are not in a call.
+export function seesInLobby(page, names) {
+  return seesPeople(page, "В лобби", names);
+}
+
+async function seesPeople(page, label, names) {
   await page.waitForFunction(
     ({ label, names }) => {
       const list = document.querySelector(`ul[aria-label="${label}"]`);
       const people = [...(list?.children ?? [])].map((row) => row.textContent);
       return people.join() === names.join();
     },
-    { label: `В звонке «${group}»`, names },
+    { label, names },
   );
 }
 

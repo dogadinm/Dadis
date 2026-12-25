@@ -81,7 +81,7 @@ export function parseEvent(data: unknown): LobbyEvent | null | undefined {
     return;
   }
   if (!message || typeof message !== "object") return;
-  const { type, groups, calls, code, group, id } = message;
+  const { type, groups, calls, people, code, group, id } = message;
   switch (type) {
     case "groups":
       if (!Array.isArray(groups) || groups.length > GROUP_LIMIT || !groups.every(isGroup)) return;
@@ -90,6 +90,9 @@ export function parseEvent(data: unknown): LobbyEvent | null | undefined {
     case "calls":
       if (!Array.isArray(calls) || !calls.every(isCall)) return;
       return { type, calls };
+    case "online":
+      if (!Array.isArray(people) || !people.every(isPerson)) return;
+      return { type, people };
     case "error":
       if (typeof code !== "string") return;
       return { type, code: isErrorCode(code) ? code : "server" };

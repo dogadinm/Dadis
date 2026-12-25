@@ -9,6 +9,7 @@ mod config;
 mod database;
 mod groups;
 mod lobby;
+mod online;
 mod token;
 
 use std::{

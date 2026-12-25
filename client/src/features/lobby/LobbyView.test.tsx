@@ -21,6 +21,7 @@ function fakeLobby(initial: Partial<LobbySnapshot>) {
     phase: "online",
     groups: [games, music],
     calls: [],
+    online: [],
     error: null,
     ...initial,
   };
@@ -205,7 +206,9 @@ it("keeps the call while the lobby reconnects and ends it when the lobby is clos
   expect(screen.getByText("Восстанавливаем соединение с лобби…")).toBeTruthy();
   expect(session.getSnapshot().phase).toBe("connected");
 
-  await act(async () => update({ phase: "offline", groups: [], calls: [], error: "invalid_message" }));
+  await act(async () =>
+    update({ phase: "offline", groups: [], calls: [], online: [], error: "invalid_message" }),
+  );
   expect(leave).toHaveBeenCalledOnce();
   expect(screen.getByText("Лобби недоступно")).toBeTruthy();
 });
@@ -263,4 +266,23 @@ it("shows who is in a group before joining", async () => {
 
   update({ calls: [] });
   expect(screen.queryByRole("list", { name: "В звонке «Игры»" })).toBeNull();
+});
+
+it("shows who is in the lobby and moves people into the group they join", () => {
+  const [bob, eve] = [
+    { id: "bob", name: "Боб" },
+    { id: "eve", name: "Ева" },
+  ];
+  const { update } = setup({ online: [bob, eve] });
+  const names = (label: string) =>
+    [...(screen.queryByRole("list", { name: label })?.children ?? [])].map((row) => row.textContent);
+  expect(names("В лобби")).toEqual(["Боб", "Ева"]);
+
+  update({ calls: [{ group: "games", people: [bob] }] });
+  expect(names("В лобби")).toEqual(["Ева"]);
+  expect(names("В звонке «Игры»")).toEqual(["Боб"]);
+
+  // Someone in a call whose lobby connection is lost is still shown once.
+  update({ online: [eve], calls: [{ group: "games", people: [bob, eve] }] });
+  expect(screen.queryByRole("list", { name: "В лобби" })).toBeNull();
 });
