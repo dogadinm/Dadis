@@ -17,7 +17,9 @@ import type { AppUpdate } from "../features/update/AppUpdate";
 import { UpdateBanner } from "../features/update/UpdateBanner";
 import { UpdateScreen } from "../features/update/UpdateScreen";
 import { useUpdate } from "../features/update/useUpdate";
-import type { TalkShortcut } from "../features/voice/TalkShortcut";
+import type { CallSound } from "../features/voice/CallSounds";
+import { keyName, type Shortcuts } from "../features/voice/Shortcuts";
+import { useMuteKey } from "../features/voice/useMuteKey";
 import { useVoiceSession } from "../features/voice/useVoiceSession";
 import { isMicEnabled, type VoiceSession } from "../voice";
 import { loadSettings } from "./loadSettings";
@@ -30,7 +32,8 @@ interface AppProps {
   session: VoiceSession;
   diagnostics?: Diagnostics;
   devices: AudioDevices;
-  shortcut: TalkShortcut;
+  shortcuts: Shortcuts;
+  playSound: (sound: CallSound) => void;
   settingsStore: SettingsStore;
   // Only Dadis.exe can update itself.
   update?: AppUpdate;
@@ -44,7 +47,8 @@ export default function App({
   settingsStore,
   diagnostics,
   devices,
-  shortcut,
+  shortcuts,
+  playSound,
   update,
 }: AppProps) {
   const [{ accent, audio }, setSettings] = useState(() => loadSettings(settingsStore, devices));
@@ -52,7 +56,7 @@ export default function App({
   const { name } = accountState;
   const lobbyState = useSyncExternalStore(lobby.subscribe, lobby.getSnapshot);
   const updateState = useUpdate(update);
-  const { mode, talkKey } = audio;
+  const { mode, talkKey, muteKey } = audio;
   const pushToTalk = mode === "ptt";
   const [startMic, setStartMic] = useState(true);
   const voice = useVoiceSession(session);
@@ -64,6 +68,7 @@ export default function App({
     [session],
   );
   const micOn = isMicEnabled(call);
+  useMuteKey(session, shortcuts, call && !pushToTalk ? muteKey : undefined, playSound);
 
   async function changeSettings(change: SettingsChange) {
     if (change.nickname !== undefined && change.nickname !== name) {
@@ -95,7 +100,7 @@ export default function App({
   const signedIn = accountState.phase === "signed-in" && !accountState.fresh;
   const groupName = lobbyState.groups.find((group) => group.id === call?.room)?.name;
   const callProps = call && {
-    talk: pushToTalk ? { keyCode: talkKey, shortcut, onHold } : undefined,
+    talk: pushToTalk ? { talkKey, shortcuts, onHold } : undefined,
     call: { ...call, room: groupName ?? "Группа" },
     busy,
     reconnecting: phase !== "connected",
@@ -123,7 +128,7 @@ export default function App({
           audio={audio}
           devices={devices}
           diagnostics={diagnostics}
-          globalKey={shortcut.global}
+          globalKey={shortcuts.global}
           micOn={micOn}
           disabled={busy || (phase !== "disconnected" && phase !== "connected")}
           onSave={changeSettings}
@@ -147,7 +152,7 @@ export default function App({
             name={name}
             startMic={startMic}
             onStartMic={setStartMic}
-            talkKey={pushToTalk ? talkKey : undefined}
+            talkKey={pushToTalk ? keyName(talkKey) : undefined}
             onJoin={join}
             callBar={callProps && <CallBar {...callProps} />}
           >

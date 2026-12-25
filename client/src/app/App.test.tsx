@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { defaultAudio, type SettingsStore } from "../features/settings/SettingsStore";
+import {
+  defaultAudio,
+  type AudioSettings,
+  type SettingsStore,
+} from "../features/settings/SettingsStore";
 import { VoiceError, VoiceSession, type RoomAccessProvider, type VoiceEngine } from "../voice";
 import type { Account, AccountSnapshot } from "../features/account/Account";
 import { fakeChat } from "../features/chat/fakeChat";
 import type { Lobby } from "../features/lobby/Lobby";
 import type { AppUpdate, UpdateSnapshot } from "../features/update/AppUpdate";
+import type { Shortcuts } from "../features/voice/Shortcuts";
 import App from "./App";
 
 beforeEach(() => {
@@ -27,10 +32,13 @@ afterEach(() => {
 function setup({
   lobby = friendsLobby(),
   account = friendsAccount("signed-in").account,
+  audio = defaultAudio,
   update,
-}: { lobby?: Lobby; account?: Account; update?: AppUpdate } = {}) {
+}: { lobby?: Lobby; account?: Account; audio?: AudioSettings; update?: AppUpdate } = {}) {
+  const listen = vi.fn<Shortcuts["listen"]>(() => () => {});
+  const shortcuts = { global: false, listen };
   const settingsStore = {
-    load: () => ({ audio: defaultAudio, accent: "lilac" }),
+    load: () => ({ audio, accent: "lilac" }),
     saveAccent: vi.fn(),
     saveAudio: vi.fn(),
   } satisfies SettingsStore;
@@ -81,13 +89,14 @@ function setup({
         monitor: vi.fn(),
         playTest: vi.fn(),
       }}
-      shortcut={{ global: false, listen: () => () => {} }}
+      shortcuts={shortcuts}
+      playSound={vi.fn()}
       settingsStore={settingsStore}
       update={update}
     />,
   );
   const lose = () => act(async () => disconnect());
-  return { settingsStore, request, connect, leave, lose, unmount, session };
+  return { settingsStore, request, connect, leave, listen, lose, unmount, session };
 }
 
 function openDialog(button: string, field: string) {
@@ -184,6 +193,17 @@ it("shows that the call is coming back and lets the user switch the microphone m
   await act(async () => answer());
   await screen.findByText("На связи");
   expect(mic.getAttribute("aria-pressed")).toBe("false");
+});
+
+it.each([
+  ["open", "F9"],
+  ["ptt", "F8"],
+] as const)("listens in the mode %s only to its own key %s, and only in a call", async (mode, key) => {
+  const { listen } = setup({ audio: { ...defaultAudio, mode, talkKey: "F8", muteKey: "F9" } });
+  expect(listen).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Друзья" }));
+  await screen.findByText("На связи");
+  expect(new Set(listen.mock.calls.map(([chosen]) => chosen))).toEqual(new Set([key]));
 });
 
 function friendsAccount(phase: AccountSnapshot["phase"]) {

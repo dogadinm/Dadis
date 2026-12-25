@@ -1,9 +1,12 @@
 import type { CallSound } from "../../features/voice/CallSounds";
 
-// Two short notes: up when a person comes, down when a person goes.
+// Two short notes: up when a person comes, down when a person goes. One note for the microphone,
+// higher when it is on.
 const notes: Record<CallSound, readonly number[]> = {
   joined: [523.25, 783.99],
   left: [783.99, 523.25],
+  muted: [329.63],
+  unmuted: [659.26],
 };
 const spacing = 0.12;
 const length = 0.25;

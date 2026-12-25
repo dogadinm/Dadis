@@ -1,5 +1,5 @@
 import { MAX_THRESHOLD_DB, MIN_THRESHOLD_DB } from "../../shared/activation";
-import { talkKeys, type TalkKey } from "../voice/TalkShortcut";
+import { keyName, shortcutKeys, type ShortcutKey } from "../voice/Shortcuts";
 import type { AudioSettings } from "./SettingsStore";
 
 interface MicrophoneModeProps {
@@ -14,8 +14,17 @@ const modes = [
   { mode: "ptt", label: "Нажми и говори" },
 ] as const;
 
+function KeyOptions() {
+  return shortcutKeys.map((key) => (
+    <option key={key} value={key}>
+      {keyName(key)}
+    </option>
+  ));
+}
+
 export function MicrophoneMode({ value, globalKey, onChange }: MicrophoneModeProps) {
-  const { mode, thresholdDb, talkKey } = value;
+  const { mode, thresholdDb, talkKey, muteKey } = value;
+  const pushToTalk = mode === "ptt";
   return (
     <fieldset>
       <legend>Режим микрофона</legend>
@@ -54,25 +63,38 @@ export function MicrophoneMode({ value, globalKey, onChange }: MicrophoneModePro
           </p>
         </>
       )}
-      {mode === "ptt" && (
-        <div className="talk-options">
-          <label htmlFor="talk-key">Клавиша</label>
-          <select
-            id="talk-key"
-            value={talkKey}
-            onChange={(e) => onChange({ ...value, talkKey: e.target.value as TalkKey })}
-          >
-            {talkKeys.map((key) => (
-              <option key={key}>{key}</option>
-            ))}
-          </select>
-          <p>
-            {globalKey
-              ? "Во время звонка клавиша работает и при свёрнутом окне."
-              : "Удерживайте клавишу в активной вкладке Dadis."}
-          </p>
-        </div>
-      )}
+      <div className="mic-key">
+        {pushToTalk ? (
+          <>
+            <label htmlFor="talk-key">Клавиша</label>
+            <select
+              id="talk-key"
+              value={talkKey}
+              onChange={(e) => onChange({ ...value, talkKey: e.target.value as ShortcutKey })}
+            >
+              <KeyOptions />
+            </select>
+          </>
+        ) : (
+          <>
+            <label htmlFor="mute-key">Клавиша</label>
+            <select
+              id="mute-key"
+              value={muteKey ?? ""}
+              onChange={(e) =>
+                onChange({ ...value, muteKey: (e.target.value as ShortcutKey) || undefined })
+              }
+            >
+              <option value="">Нет</option>
+              <KeyOptions />
+            </select>
+          </>
+        )}
+        <p>
+          {pushToTalk ? "Удерживайте её, чтобы говорить." : "Включает и выключает микрофон в звонке."}{" "}
+          {globalKey ? "Работает и поверх игры." : "Работает в открытой вкладке Dadis."}
+        </p>
+      </div>
     </fieldset>
   );
 }

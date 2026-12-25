@@ -1,23 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Mic, MicOff } from "lucide-react";
-import type { TalkKey, TalkShortcut } from "../TalkShortcut";
+import { keyName, type ShortcutKey, type Shortcuts } from "../Shortcuts";
 
 export interface TalkBinding {
-  keyCode: TalkKey;
-  shortcut: TalkShortcut;
+  talkKey: ShortcutKey;
+  shortcuts: Shortcuts;
   onHold: (held: boolean) => void;
 }
 
 type Props = TalkBinding & { disabled: boolean; micOn: boolean };
 type Source = "shortcut" | "button" | number;
 
-export function PushToTalkButton({ keyCode, shortcut, onHold, disabled, micOn }: Props) {
+export function PushToTalkButton({ talkKey, shortcuts, onHold, disabled, micOn }: Props) {
   const owner = useRef<Source | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
   const hold = useCallback(
     (source: Source, held: boolean) => {
       if (held) {
-        if (disabled || owner.current !== null || document.querySelector("dialog[open]")) return;
+        if (disabled || owner.current !== null) return;
         owner.current = source;
       } else {
         if (owner.current !== source) return;
@@ -33,28 +32,19 @@ export function PushToTalkButton({ keyCode, shortcut, onHold, disabled, micOn }:
     function release() {
       if (owner.current !== null) hold(owner.current, false);
     }
-    function onFocus() {
-      if (document.querySelector("dialog[open]")) release();
-    }
     function blur() {
-      if (!shortcut.global || owner.current !== "shortcut") release();
+      if (!shortcuts.global || owner.current !== "shortcut") release();
     }
-    const stop = shortcut.listen(
-      keyCode,
-      (held) => hold("shortcut", held),
-      () => setUnavailable(true),
-    );
-    document.addEventListener("focusin", onFocus);
+    const stop = shortcuts.listen(talkKey, (held) => hold("shortcut", held));
     window.addEventListener("blur", blur);
     window.addEventListener("pagehide", release);
     return () => {
       stop();
       release();
-      document.removeEventListener("focusin", onFocus);
       window.removeEventListener("blur", blur);
       window.removeEventListener("pagehide", release);
     };
-  }, [disabled, shortcut, keyCode, hold]);
+  }, [disabled, shortcuts, talkKey, hold]);
 
   return (
     <button
@@ -64,11 +54,7 @@ export function PushToTalkButton({ keyCode, shortcut, onHold, disabled, micOn }:
       disabled={disabled}
       aria-label="Нажми и говори"
       aria-pressed={micOn}
-      title={
-        unavailable
-          ? `Клавиша ${keyCode} недоступна. Удерживайте кнопку мышью или выберите другую клавишу.`
-          : `Удерживайте ${keyCode} или эту кнопку, чтобы говорить`
-      }
+      title={`Удерживайте ${keyName(talkKey)} или эту кнопку, чтобы говорить`}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -88,14 +74,8 @@ export function PushToTalkButton({ keyCode, shortcut, onHold, disabled, micOn }:
       onBlur={() => hold("button", false)}
     >
       {micOn ? <Mic size={19} /> : <MicOff size={19} />}
-      {unavailable ? (
-        <span role="alert">{keyCode} занят</span>
-      ) : (
-        <>
-          <span>Говорить</span>
-          <kbd>{keyCode}</kbd>
-        </>
-      )}
+      <span>Говорить</span>
+      <kbd>{keyName(talkKey)}</kbd>
     </button>
   );
 }

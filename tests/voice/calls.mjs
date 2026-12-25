@@ -174,6 +174,27 @@ async function switchGroups(page, peer) {
   );
 }
 
+async function switchMicByKey(page, peer) {
+  await openAudioSettings(page);
+  await page.selectOption("#mute-key", "F9");
+  await page.click("dialog[open] button[type=submit]");
+  await page.waitForSelector("dialog[open]", { state: "detached" });
+  await page.evaluate(() => {
+    window.notes = [];
+  });
+  for (const enabled of [false, true]) {
+    await page.keyboard.press("F9");
+    await Promise.all([
+      page.waitForSelector(`#mic-btn[aria-pressed="${enabled}"]`),
+      waitForRemoteMic(peer, enabled),
+    ]);
+  }
+  await page.waitForFunction(() => window.notes.length === 2);
+  const [off, on] = await page.evaluate(() => window.notes);
+  assert.ok(off < on, "Expected a lower sound for a muted microphone");
+  console.log("PASS: switched the microphone with a key and heard the result");
+}
+
 async function joinMuted(browser, peer) {
   const { page: listener } = await client(browser, "Carol");
   try {
@@ -199,6 +220,7 @@ async function joinMuted(browser, peer) {
     console.log(
       "PASS: received audio without opening the microphone, then enabled it and transmitted",
     );
+    await switchMicByKey(listener, peer);
     await switchGroups(listener, peer);
   } finally {
     await listener.close();
@@ -358,7 +380,14 @@ async function pushToTalk(browser, peer) {
     await page.keyboard.up("F8");
     await checkMic(false);
 
+    // A player holds Shift to run, and may have left the settings open.
     await openAudioSettings(page);
+    await page.keyboard.down("Shift");
+    await page.keyboard.down("F8");
+    await Promise.all([checkMic(true), sound(peer)]);
+    await page.keyboard.up("F8");
+    await page.keyboard.up("Shift");
+    await checkMic(false);
     const input = await selectFakeDevice(page, "#input-device");
     const output = await selectFakeDevice(page, "#output-device");
     await page.click(save);

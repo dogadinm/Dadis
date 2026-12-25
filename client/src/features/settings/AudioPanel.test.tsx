@@ -62,10 +62,21 @@ it("previews the threshold without committing or restarting microphone capture",
   fireEvent.click(screen.getByRole("button", { name: "Нажми и говори" }));
   applyDraft();
   expect(screen.queryByRole("slider")).toBeNull();
-  expect(screen.getByLabelText("Клавиша")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLSelectElement>("Клавиша").value).toBe("F8");
   fireEvent.click(screen.getByRole("button", { name: "По голосу" }));
   applyDraft();
   expect(screen.getByRole("slider").getAttribute("aria-valuetext")).toBe("-45 дБ");
+});
+
+it("offers a key for the microphone outside push-to-talk", () => {
+  const { onChange, applyDraft } = setup();
+  const select = () => screen.getByLabelText<HTMLSelectElement>("Клавиша");
+  expect(select().value).toBe("");
+  fireEvent.change(select(), { target: { value: "Mouse4" } });
+  expect(onChange).toHaveBeenLastCalledWith({ ...defaultAudio, inputId: "usb", muteKey: "Mouse4" });
+  applyDraft();
+  fireEvent.change(select(), { target: { value: "" } });
+  expect(onChange.mock.lastCall![0].muteKey).toBeUndefined();
 });
 
 it("does not mistake silence for a voice at the lowest threshold", async () => {

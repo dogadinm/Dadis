@@ -5,7 +5,7 @@ import {
   type ClientSettings,
   type SettingsStore,
 } from "../../features/settings/SettingsStore";
-import { talkKeys } from "../../features/voice/TalkShortcut";
+import { shortcutKeys } from "../../features/voice/Shortcuts";
 import type { VolumeStore } from "../../features/voice/VolumeStore";
 import { normalizeThresholdDb } from "../../shared/activation";
 import { MAX_VOLUME } from "../../voice";
@@ -32,6 +32,8 @@ function save(key: string, value: string) {
   }
 }
 
+const asKey = (value: unknown) => shortcutKeys.find((key) => key === value);
+
 function loadAudio(): AudioSettings {
   try {
     const value = JSON.parse(read(keys.audio) ?? "null");
@@ -43,7 +45,8 @@ function loadAudio(): AudioSettings {
       outputId: typeof value.outputId === "string" ? value.outputId : "",
       mode: mode === "ptt" || mode === "voice" ? mode : "open",
       thresholdDb: normalizeThresholdDb(value.thresholdDb),
-      talkKey: talkKeys.find((key) => key === value.talkKey) ?? defaultAudio.talkKey,
+      talkKey: asKey(value.talkKey) ?? defaultAudio.talkKey,
+      muteKey: asKey(value.muteKey),
     };
   } catch {
     return defaultAudio;
@@ -74,8 +77,9 @@ export class LocalSettingsStore implements SettingsStore, VolumeStore {
     };
   }
 
-  saveAudio({ inputId, outputId, mode, thresholdDb, talkKey }: AudioSettings) {
-    save(keys.audio, JSON.stringify({ inputId, outputId, mode, thresholdDb, talkKey }));
+  saveAudio({ inputId, outputId, mode, thresholdDb, talkKey, muteKey }: AudioSettings) {
+    const audio = { inputId, outputId, mode, thresholdDb, talkKey, muteKey };
+    save(keys.audio, JSON.stringify(audio));
   }
 
   saveAccent(accent: Accent) {

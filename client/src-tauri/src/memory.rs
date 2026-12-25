@@ -1,7 +1,7 @@
 //! WebView2 gives most of its memory back to Windows while Dadis is out of sight and not in a call.
 use std::sync::{Mutex, PoisonError};
 
-use tauri::{AppHandle, Manager, State, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
 
 pub fn install(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder
@@ -54,10 +54,10 @@ pub(crate) fn window_changed(app: &AppHandle) {
         .update(&window, |situation| situation.hidden = hidden);
 }
 
-/// Only the page knows about the call.
-#[tauri::command]
-pub(crate) fn set_in_call(window: WebviewWindow, memory: State<'_, Memory>, in_call: bool) {
-    memory.update(&window, |situation| situation.in_call = in_call);
+pub(crate) fn call_changed(window: &WebviewWindow, in_call: bool) {
+    window
+        .state::<Memory>()
+        .update(window, |situation| situation.in_call = in_call);
 }
 
 /// The page keeps running either way, and so does its connection to the lobby.

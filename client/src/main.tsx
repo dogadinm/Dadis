@@ -8,16 +8,16 @@ import { DadisLobby } from "./adapters/dadis/DadisLobby";
 import { LiveKitVoiceAccess } from "./adapters/livekit/LiveKitVoiceAccess";
 import { createAccountStore } from "./adapters/platform/accountStore";
 import { BrowserAudioDevices } from "./adapters/platform/BrowserAudioDevices";
-import { BrowserTalkShortcut } from "./adapters/platform/BrowserTalkShortcut";
+import { BrowserShortcuts } from "./adapters/platform/BrowserShortcuts";
 import { findServer } from "./adapters/platform/dadisServer";
-import { DesktopTalkShortcut } from "./adapters/platform/DesktopTalkShortcut";
+import { DesktopShortcuts } from "./adapters/platform/DesktopShortcuts";
 import { DesktopUpdate } from "./adapters/platform/DesktopUpdate";
 import { LocalSettingsStore } from "./adapters/platform/LocalSettingsStore";
 import { playCallSound } from "./adapters/platform/playCallSound";
 import { reportCall } from "./adapters/platform/reportCall";
 import App from "./app/App";
 import { Diagnostics } from "./features/diagnostics/Diagnostics";
-import { CallSounds } from "./features/voice/CallSounds";
+import { CallSounds, type CallSound } from "./features/voice/CallSounds";
 import { LiveKitEngine } from "./features/voice/engine/livekit/LiveKitEngine";
 import { leaveAfterSleep } from "./features/voice/leaveAfterSleep";
 import { ReconnectPolicy } from "./shared/ReconnectPolicy";
@@ -40,10 +40,8 @@ import "./features/update/update.css";
 // The only place that knows every concrete class. The rest of the client depends on interfaces.
 const diagnostics = new Diagnostics({ version, system: navigator.userAgent });
 const devices = new BrowserAudioDevices();
-const shortcut =
-  isTauri() && navigator.userAgent.includes("Windows")
-    ? new DesktopTalkShortcut()
-    : new BrowserTalkShortcut();
+const shortcuts =
+  isTauri() && navigator.userAgent.includes("Windows") ? new DesktopShortcuts() : new BrowserShortcuts();
 const settingsStore = new LocalSettingsStore();
 const server = await findServer();
 const account = new DadisAccount(server.url, createAccountStore(), server.lobbyCode);
@@ -57,9 +55,10 @@ const session = new VoiceSession({
 diagnostics.watchAccount(account);
 diagnostics.watchLobby(lobby);
 diagnostics.watchSession(session);
-new CallSounds((sound) => {
+const playSound = (sound: CallSound) => {
   void playCallSound(sound, settingsStore.load().audio.outputId);
-}).watch(session);
+};
+new CallSounds(playSound).watch(session);
 leaveAfterSleep(session);
 if (isTauri()) reportCall(session);
 
@@ -94,7 +93,8 @@ createRoot(document.getElementById("root")!).render(
       session={session}
       diagnostics={diagnostics}
       devices={devices}
-      shortcut={shortcut}
+      shortcuts={shortcuts}
+      playSound={playSound}
       settingsStore={settingsStore}
       update={update}
     />

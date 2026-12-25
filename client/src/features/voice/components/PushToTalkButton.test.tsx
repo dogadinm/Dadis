@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { TalkShortcut } from "../TalkShortcut";
+import type { Shortcuts } from "../Shortcuts";
 import { PushToTalkButton } from "./PushToTalkButton";
 
 afterEach(cleanup);
 
 function setup(global = true) {
   let listener: ((held: boolean) => void) | undefined;
-  const shortcut: TalkShortcut = {
+  const shortcuts: Shortcuts = {
     global,
     listen(_key, onHold) {
       listener = onHold;
@@ -18,10 +18,11 @@ function setup(global = true) {
     },
   };
   const onHold = vi.fn();
-  const props = { keyCode: "F9" as const, shortcut, onHold, disabled: false, micOn: false };
+  const props = { talkKey: "Mouse4" as const, shortcuts, onHold, disabled: false, micOn: false };
   const { rerender, unmount } = render(<PushToTalkButton {...props} />);
   const button = screen.getByRole("button");
   const press = (held: boolean) => listener?.(held);
+  expect(button.textContent).toContain("Мышь 4");
   return {
     button,
     press,
@@ -51,23 +52,18 @@ it("keeps the global shortcut held in the background but releases on page teardo
   expect(onHold.mock.calls).toEqual([[true], [false], [true], [false]]);
 });
 
-it("releases when a dialog gets focus and rejects further presses until it closes", () => {
+it("works with an open dialog, for example the settings", () => {
   const { press, onHold } = setup();
-  press(true);
-  const modal = render(
+  render(
     <dialog open>
       <input />
     </dialog>,
   );
+  press(true);
   fireEvent.focusIn(screen.getByRole("textbox"));
+  expect(onHold.mock.calls).toEqual([[true]]);
+  press(false);
   expect(onHold.mock.calls).toEqual([[true], [false]]);
-  press(false);
-  press(true);
-  press(false);
-  expect(onHold).toHaveBeenCalledTimes(2);
-  modal.unmount();
-  press(true);
-  expect(onHold).toHaveBeenLastCalledWith(true);
 });
 
 it.each(["disable", "unmount"] as const)("releases and stops listening on %s", (action) => {

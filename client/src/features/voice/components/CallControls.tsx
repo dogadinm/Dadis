@@ -29,7 +29,7 @@ export function CallControls({
     <>
       {talk ? (
         <PushToTalkButton
-          key={cannotTalk ? "disabled" : talk.keyCode}
+          key={cannotTalk ? "disabled" : talk.talkKey}
           {...talk}
           disabled={cannotTalk}
           micOn={micOn}

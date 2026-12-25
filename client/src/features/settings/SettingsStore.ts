@@ -1,11 +1,14 @@
 import { DEFAULT_THRESHOLD_DB } from "../../shared/activation";
 import type { AudioRoute } from "../../voice";
-import type { TalkKey } from "../voice/TalkShortcut";
+import type { ShortcutKey } from "../voice/Shortcuts";
 
 export interface AudioSettings extends AudioRoute {
   readonly mode: "open" | "voice" | "ptt";
   readonly thresholdDb: number;
-  readonly talkKey: TalkKey;
+  // Held to talk in the mode "ptt".
+  readonly talkKey: ShortcutKey;
+  // Switches the microphone in the other modes. Off until the user chooses a key.
+  readonly muteKey?: ShortcutKey;
 }
 
 export const defaultAudio: AudioSettings = {

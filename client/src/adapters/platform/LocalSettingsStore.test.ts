@@ -47,7 +47,7 @@ it("keeps the previous shortcut mode on upgrade and saves the new mode and sensi
     mode: "ptt",
     talkKey: "F10",
   });
-  const next = { ...audio, mode: "voice" as const, thresholdDb: -42 };
+  const next = { ...audio, mode: "voice" as const, thresholdDb: -42, muteKey: "Mouse4" as const };
   store.saveAudio(next);
   expect(new LocalSettingsStore().load().audio).toEqual(next);
   expect(JSON.parse(values.get("dadis-audio")!)).toEqual(next);
@@ -61,6 +61,7 @@ it("rejects corrupted audio settings", () => {
     "dadis-audio",
     JSON.stringify({
       talkKey: "invalid",
+      muteKey: "invalid",
       inputId: 4,
       outputId: false,
       mode: "invalid",

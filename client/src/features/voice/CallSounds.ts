@@ -1,6 +1,6 @@
 import type { VoiceSession } from "../../voice";
 
-export type CallSound = "joined" | "left";
+export type CallSound = "joined" | "left" | "muted" | "unmuted";
 
 // A reconnect removes people for a moment and adds them again. Nobody has left then.
 const leaveDelay = 500;

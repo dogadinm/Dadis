@@ -3,11 +3,12 @@
 
 #[cfg(windows)]
 mod account_store;
+mod call;
 mod links;
 mod memory;
 mod pinned_server;
 #[cfg(windows)]
-mod talk_key;
+mod shortcuts;
 mod tray;
 mod updates;
 
@@ -30,15 +31,15 @@ fn main() {
     }
     let builder = memory::install(updates::install(builder));
     #[cfg(windows)]
-    let builder = talk_key::install(builder).invoke_handler(tauri::generate_handler![
+    let builder = shortcuts::install(builder).invoke_handler(tauri::generate_handler![
         pinned_server::server_url,
         pinned_server::lobby_key,
         account_store::load_account,
         account_store::save_account,
         account_store::remove_account,
-        memory::set_in_call,
-        talk_key::listen_talk_key,
-        talk_key::stop_talk_key,
+        call::set_call,
+        shortcuts::listen_key,
+        shortcuts::stop_key,
         updates::check_update,
         updates::install_update
     ]);
@@ -46,7 +47,7 @@ fn main() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         pinned_server::server_url,
         pinned_server::lobby_key,
-        memory::set_in_call,
+        call::set_call,
         updates::check_update,
         updates::install_update
     ]);
