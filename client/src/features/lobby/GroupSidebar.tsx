@@ -1,14 +1,14 @@
-import { useRef } from "react";
-import { AudioLines, House, MessageSquare, Plus, Trash2, Volume2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { AudioLines, Ellipsis, House, MessageSquare, Plus, Trash2, Volume2 } from "lucide-react";
 import { Avatar } from "../../shared/Avatar";
 import { GroupDialog, type GroupDialogHandle } from "./GroupDialog";
 import type { Call, Group, Profile } from "./Lobby";
 
 interface GroupSidebarProps {
-  name: string;
   groups: readonly Group[];
   calls: readonly Call[];
-  online: readonly Profile[];
+  // Those who are not in a call.
+  people: readonly Profile[];
   active?: string;
   // The group whose chat is open.
   chat?: string;
@@ -36,10 +36,9 @@ function People({ label, people }: { label: string; people: readonly Profile[] }
 }
 
 export function GroupSidebar({
-  name,
   groups,
   calls,
-  online,
+  people,
   active,
   chat,
   offline,
@@ -51,18 +50,23 @@ export function GroupSidebar({
   onDelete,
 }: GroupSidebarProps) {
   const dialog = useRef<GroupDialogHandle>(null);
-  const talking = new Set(calls.flatMap((call) => call.people.map((person) => person.id)));
+  // The group whose menu is open.
+  const [menu, setMenu] = useState<string>();
   return (
-    <aside className="group-sidebar" aria-label="Голосовые группы">
+    <aside className="group-sidebar" aria-label="Лобби и группы">
+      <div className="brand">
+        <img src="/dadis.svg" alt="" />
+        Dadis
+      </div>
       <button
         className="group-link lobby-home"
-        aria-current={!active && !chat ? "page" : undefined}
+        aria-current={active ? undefined : "page"}
         onClick={onHome}
       >
         <House size={18} />
         Лобби
       </button>
-      <People label="В лобби" people={online.filter((person) => !talking.has(person.id))} />
+      <People label="В лобби" people={people} />
       <div className="group-heading">
         <h2>Группы</h2>
         <button
@@ -80,8 +84,18 @@ export function GroupSidebar({
         {groups.map((group) => {
           const current = active === group.id;
           const call = calls.find((call) => call.group === group.id);
+          const open = menu === group.id;
           return (
-            <li key={group.id} className={current ? "group-row selected" : "group-row"}>
+            <li
+              key={group.id}
+              className={current ? "group-row selected" : "group-row"}
+              onBlur={({ currentTarget, relatedTarget }) => {
+                if (open && !currentTarget.contains(relatedTarget)) setMenu(undefined);
+              }}
+              onKeyDown={({ key }) => {
+                if (key === "Escape") setMenu(undefined);
+              }}
+            >
               <button
                 className="group-link"
                 title={group.name}
@@ -102,26 +116,34 @@ export function GroupSidebar({
                 <MessageSquare size={16} />
               </button>
               <button
-                className="remove-group"
-                disabled={offline}
-                title="Удалить группу"
-                aria-label={`Удалить группу «${group.name}»`}
-                onClick={() => dialog.current?.show(group)}
+                className="open-menu"
+                title="Действия с группой"
+                aria-label={`Действия с группой «${group.name}»`}
+                aria-expanded={open}
+                onClick={() => setMenu(open ? undefined : group.id)}
               >
-                <Trash2 size={15} />
+                <Ellipsis size={17} />
               </button>
+              {open && (
+                <div className="group-menu">
+                  <button
+                    className="remove-group"
+                    disabled={offline}
+                    onClick={() => {
+                      setMenu(undefined);
+                      dialog.current?.show(group);
+                    }}
+                  >
+                    <Trash2 size={16} />
+                    Удалить группу
+                  </button>
+                </div>
+              )}
               <People label={`В звонке «${group.name}»`} people={call?.people ?? []} />
             </li>
           );
         })}
       </ul>
-      <div className="lobby-identity">
-        <Avatar name={name} />
-        <div>
-          <strong title={name}>{name}</strong>
-          <span>{offline ? "Нет связи" : "В сети"}</span>
-        </div>
-      </div>
       <GroupDialog
         ref={dialog}
         groups={groups}

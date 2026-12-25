@@ -29,10 +29,13 @@ export type Accent = "lilac" | "mint" | "sky";
 export interface ClientSettings {
   accent: Accent;
   audio: AudioSettings;
+  // Whether a group opens together with its chat.
+  chatOpen: boolean;
 }
 
 export interface SettingsStore {
   load(): ClientSettings;
   saveAudio(audio: AudioSettings): void;
   saveAccent(accent: Accent): void;
+  saveChatOpen(open: boolean): void;
 }

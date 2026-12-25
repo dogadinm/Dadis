@@ -59,6 +59,13 @@ export async function join(page, group) {
   assert.equal(await page.textContent("#call-panel #room-title"), group);
 }
 
+// The button is in the menu of the group. The dialog asks once more.
+export async function deleteGroup(page, group) {
+  await page.click(`button[aria-label="Действия с группой «${group}»"]`);
+  await page.click(".group-menu .remove-group");
+  await page.click("#group-dialog button[type=submit]");
+}
+
 export async function leave(page) {
   await page.click("#leave-btn");
   await page.waitForSelector("#call-panel", { state: "detached" });

@@ -6,6 +6,7 @@ import { sound, volume, waitForRemoteMic } from "./support/media.mjs";
 import {
   createAccount,
   createGroup,
+  deleteGroup,
   groupButton,
   join,
   leave,
@@ -62,7 +63,7 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     const page =
       app ??
       (await browser.newPage({
-        viewport: { width: 850, height: 620 },
+        viewport: { width: 1100, height: 700 },
       }));
     page.setDefaultTimeout(15000);
     page.on("pageerror", (error) => errors.push(error.message));
@@ -81,7 +82,7 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     }
     await page.waitForFunction(
       (value) =>
-        document.querySelector(".lobby-identity strong")?.textContent === value,
+        document.querySelector(".own-identity strong")?.textContent === value,
       name,
     );
     await assertSilent(page);
@@ -110,7 +111,7 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await page.click("#account-switch");
     await signIn(page, keys.get(page));
     await page.waitForSelector("#new-group:enabled");
-    assert.equal(await page.textContent(".lobby-identity strong"), name);
+    assert.equal(await page.textContent(".own-identity strong"), name);
   }
 
   async function assertSilent(page) {
@@ -159,6 +160,15 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     );
   }
 
+  // The window with a chat above or below the call, and the smallest one.
+  async function screenshotSizes(page, file) {
+    await page.setViewportSize({ width: 850, height: 620 });
+    await screenshot(page, file + "-medium");
+    await page.setViewportSize({ width: 410, height: 520 });
+    await screenshot(page, file + "-small");
+    await page.setViewportSize({ width: 1100, height: 700 });
+  }
+
   // Read real WebRTC statistics of the connections inside the LiveKit SDK.
   async function checkDiagnostics(page) {
     await page.click(".server-toggle");
@@ -185,7 +195,7 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
       await screenshot(page, "diagnostics");
       await page.setViewportSize({ width: 410, height: 520 });
       await screenshot(page, "diagnostics-small");
-      await page.setViewportSize({ width: 850, height: 620 });
+      await page.setViewportSize({ width: 1100, height: 700 });
     }
     await page.click("dialog[open] .close");
   }
@@ -286,16 +296,16 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await screenshot(a, "chat-in-call");
     await screenshot(c, "chat");
     if (process.env.DADIS_TEST_SCREENSHOTS) {
-      await a.setViewportSize({ width: 410, height: 520 });
-      await screenshot(a, "chat-small");
-      await a.setViewportSize({ width: 850, height: 620 });
+      await screenshotSizes(a, "chat-in-call");
+      await screenshotSizes(c, "chat");
     }
 
-    // The call goes on under the chat.
-    await a.click("#call-bar #mic-btn");
-    await a.waitForSelector('#call-bar #mic-btn[aria-pressed="false"]');
-    await a.click("#call-bar #mic-btn");
-    await a.waitForSelector('#call-bar #mic-btn[aria-pressed="true"]');
+    // The call goes on next to the chat.
+    await a.waitForSelector("#call-panel");
+    await a.click("#mic-btn");
+    await a.waitForSelector('#mic-btn[aria-pressed="false"]');
+    await a.click("#mic-btn");
+    await a.waitForSelector('#mic-btn[aria-pressed="true"]');
 
     // What was written without a connection appears after it returns.
     proxy.breakConnection("/v1/lobby", "Charlie");
@@ -311,10 +321,13 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
         message(page, "Привет!").waitFor({ state: "detached" }),
       ),
     );
-    await groupButton(a, room).click();
-    await a.waitForSelector("#call-panel");
-    await c.click("#close-chat");
-    await c.waitForSelector("#join-mic");
+    await Promise.all(
+      [a, c].map(async (page) => {
+        await page.click("#close-chat");
+        await page.waitForSelector(".chat-panel", { state: "detached" });
+      }),
+    );
+    await a.waitForSelector(".show-chat");
   }
 
   async function run(app) {
@@ -347,11 +360,8 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await seesInLobby(c, ["Charlie"]);
     await assertSilent(c);
     await screenshot(c, "people-in-call");
-    if (process.env.DADIS_TEST_SCREENSHOTS) {
-      await c.setViewportSize({ width: 410, height: 520 });
-      await screenshot(c, "people-in-call-small");
-      await c.setViewportSize({ width: 850, height: 620 });
-    }
+    if (process.env.DADIS_TEST_SCREENSHOTS)
+      await screenshotSizes(c, "people-in-call");
     await checkKeys(c, "Charlie");
     await c.evaluate(() => (window.signals = window.signals.slice(-1)));
     await join(c, room);
@@ -417,8 +427,7 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await b.mouse.up();
     await Promise.all([waitForRemoteMic(a, false), sound(a, false)]);
     // A participant in the silent lobby can delete an active group for everyone.
-    await c.click("button.remove-group");
-    await c.click("#group-dialog button[type=submit]");
+    await deleteGroup(c, room);
     for (const page of [a, b, c]) {
       await groupButton(page, room).waitFor({ state: "detached" });
       await silentAgain(page);

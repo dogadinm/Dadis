@@ -1,12 +1,11 @@
-import { UsersRound } from "lucide-react";
-import { RoomScene } from "./RoomScene";
+import { MessageSquare } from "lucide-react";
+import type { VoiceCall } from "../../voice";
 import type { TalkBinding } from "../voice/components/PushToTalkButton";
-import { CallControls } from "../voice/components/CallControls";
 import { ParticipantList } from "../voice/components/ParticipantList";
-import { Avatar } from "../../shared/Avatar";
-import { isMicEnabled, type VoiceCall } from "../../voice";
+import { RoomScene } from "./RoomScene";
 
-export interface CallPanelProps {
+// The current call with everything the user can do in it.
+export interface CurrentCall {
   talk?: TalkBinding;
   call: VoiceCall;
   busy: boolean;
@@ -18,79 +17,56 @@ export interface CallPanelProps {
   onLeave: () => void;
 }
 
+interface CallPanelProps extends CurrentCall {
+  // Absent while a chat is open next to the call.
+  onChat?: () => void;
+}
+
+// The people in the call. The controls of the user are in the sidebar.
 export function CallPanel({
   call,
-  talk,
   busy,
   reconnecting,
-  onMic,
-  onAudio,
   onVolumeChange,
   onRetryPlayback,
-  onLeave,
+  onChat,
 }: CallPanelProps) {
-  const micOn = isMicEnabled(call);
-  const activation = call.voiceActive !== undefined && micOn && !reconnecting;
   return (
     <div id="call-panel">
       <RoomScene
         title={call.room}
         subtitle={
           <>
-            <UsersRound size={16} /> {call.members.length} в комнате
+            <span role="status" className={reconnecting ? "connected reconnecting" : "connected"}>
+              {reconnecting ? "Переподключение…" : "На связи"}
+            </span>
+            <span>{call.members.length} в звонке</span>
           </>
         }
-        status={
-          <span role="status" className={reconnecting ? "connected reconnecting" : "connected"}>
-            {reconnecting ? "Переподключение…" : "На связи"}
-          </span>
+        action={
+          onChat && (
+            <button type="button" className="show-chat" onClick={onChat}>
+              <MessageSquare size={18} />
+              Чат
+            </button>
+          )
         }
         controls={
-          <CallControls
-            talk={talk}
-            busy={busy}
-            reconnecting={reconnecting}
-            micOn={micOn}
-            deafened={call.deafened}
-            onMic={() => onMic(!micOn)}
-            onAudio={() => onAudio(!call.deafened)}
-            onLeave={onLeave}
-          />
+          call.playbackBlocked && (
+            <button
+              type="button"
+              className="primary"
+              title="Воспроизведение звука приостановлено"
+              disabled={busy || reconnecting}
+              onClick={onRetryPlayback}
+            >
+              Запустить звук
+            </button>
+          )
         }
       >
         <ParticipantList members={call.members} onVolumeChange={onVolumeChange} />
       </RoomScene>
-      {call.playbackBlocked && (
-        <div className="playback-warning" role="status">
-          <span>Воспроизведение звука приостановлено.</span>
-          <button type="button" disabled={busy || reconnecting} onClick={onRetryPlayback}>
-            Запустить звук
-          </button>
-        </div>
-      )}
-      <div className="info-cards">
-        <div className="info-card">
-          <Avatar name={call.name} />
-          <div className="card-copy">
-            {activation ? (
-              <span id="voice-activity" data-active={call.voiceActive}>
-                {call.voiceActive ? "Передаём голос" : "Ждём голос"}
-              </span>
-            ) : (
-              <span>
-                {call.deafened
-                  ? "Звук выключен"
-                  : micOn
-                    ? "Микрофон включён"
-                    : talk
-                      ? "Нажми и говори"
-                      : "Микрофон выключен"}
-              </span>
-            )}
-            <strong title={call.name}>{call.name}</strong>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

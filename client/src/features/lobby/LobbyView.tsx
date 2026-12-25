@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import type { VoiceSession, VoiceSessionState } from "../../voice";
 import type { Chat } from "../chat/Chat";
 import { ChatPanel } from "../chat/ChatPanel";
+import { CallPanel, type CurrentCall } from "../rooms/CallPanel";
 import { GroupSidebar } from "./GroupSidebar";
 import type { Group, Lobby, LobbySnapshot } from "./Lobby";
 import { lobbyMessages } from "./lobbyMessages";
 import { LobbyScene } from "./LobbyScene";
+import { OwnPanel } from "./OwnPanel";
 import { useGroupCall } from "./useGroupCall";
 
 interface LobbyViewProps {
@@ -19,10 +21,13 @@ interface LobbyViewProps {
   onStartMic: (enabled: boolean) => void;
   talkKey?: string;
   onJoin: (id: string, mic: boolean, token: string) => Promise<void>;
-  // The controls of the current call, shown under an open chat.
-  callBar: ReactNode;
-  // The panel of the current call. Without one the lobby itself is shown.
-  children: ReactNode;
+  // Whether a group opens together with its chat. The user decides it by opening or closing a chat.
+  chatOpen: boolean;
+  onChatOpen: (open: boolean) => void;
+  // Without a call the lobby itself is shown.
+  call?: CurrentCall;
+  // The button that opens the settings.
+  settings: ReactNode;
 }
 
 export function LobbyView({
@@ -36,8 +41,10 @@ export function LobbyView({
   onStartMic,
   talkKey,
   onJoin,
-  callBar,
-  children,
+  chatOpen,
+  onChatOpen,
+  call,
+  settings,
 }: LobbyViewProps) {
   const { active, pending, target, enter, home } = useGroupCall({
     lobby,
@@ -54,6 +61,8 @@ export function LobbyView({
   const chatState = useSyncExternalStore(chat.subscribe, chat.getSnapshot);
   const chatGroup = state.groups.find((group) => group.id === chatState.group);
   const [drafts] = useState(() => new Map<string, string>());
+  const talking = new Set(state.calls.flatMap((call) => call.people.map((person) => person.id)));
+  const people = state.online.filter((person) => !talking.has(person.id));
 
   useEffect(() => {
     lobby.connect(initialName.current);
@@ -67,40 +76,71 @@ export function LobbyView({
     if (chatDeleted) chat.close();
   }, [chat, chatDeleted]);
 
-  // Choosing a group or the lobby also leaves the chat that covers them.
+  // The chat follows the user into the group.
   function select(group: Group) {
-    chat.close();
+    if (chatOpen) chat.open(group.id);
+    else chat.close();
     void enter(group);
   }
 
-  function toggleChat(group: Group) {
-    if (chatState.group === group.id) chat.close();
-    else chat.open(group.id);
+  function showChat(id: string) {
+    chat.open(id);
+    onChatOpen(true);
+  }
+
+  function hideChat() {
+    chat.close();
+    onChatOpen(false);
   }
 
   return (
     <div className="lobby-layout">
-      <GroupSidebar
-        groups={state.groups}
-        calls={state.calls}
-        online={state.online}
-        name={name}
-        active={active}
-        chat={chatGroup?.id}
-        offline={!online}
-        switching={pending || voice.busy}
-        onSelect={select}
-        onChat={toggleChat}
-        onHome={() => {
-          chat.close();
-          home();
-        }}
-        onCreate={lobby.create}
-        onDelete={lobby.remove}
-      />
+      <div className="lobby-side">
+        <GroupSidebar
+          groups={state.groups}
+          calls={state.calls}
+          people={people}
+          active={active}
+          chat={chatGroup?.id}
+          offline={!online}
+          switching={pending || voice.busy}
+          onSelect={select}
+          onChat={(group) => (chatState.group === group.id ? hideChat() : showChat(group.id))}
+          onHome={() => {
+            // The lobby has no chat. The next group still opens with its own.
+            chat.close();
+            home();
+          }}
+          onCreate={lobby.create}
+          onDelete={lobby.remove}
+        />
+        <OwnPanel
+          name={name}
+          offline={!online}
+          pending={pending}
+          call={call}
+          startMic={startMic}
+          onStartMic={onStartMic}
+          talkKey={talkKey}
+          settings={settings}
+        />
+      </div>
       <div className="lobby-content">
-        {chatGroup ? (
-          <>
+        <div className="lobby-panes">
+          {call ? (
+            <CallPanel {...call} onChat={chatGroup || !active ? undefined : () => showChat(active)} />
+          ) : (
+            <LobbyScene
+              opening={pending ? target?.name : undefined}
+              name={name}
+              people={people}
+              state={state}
+              pending={pending}
+              onCancel={home}
+              onRetry={() => lobby.connect(name)}
+            />
+          )}
+          {chatGroup && (
             <ChatPanel
               key={chatGroup.id}
               chat={chat}
@@ -108,25 +148,11 @@ export function LobbyView({
               group={chatGroup}
               name={name}
               drafts={drafts}
+              onClose={hideChat}
             />
-            {callBar}
-          </>
-        ) : (
-          (children ?? (
-            <LobbyScene
-              title={pending && target ? target.name : "Лобби"}
-              name={name}
-              state={state}
-              pending={pending}
-              startMic={startMic}
-              onStartMic={onStartMic}
-              talkKey={talkKey}
-              onCancel={home}
-              onRetry={() => lobby.connect(name)}
-            />
-          ))
-        )}
-        {state.phase === "reconnecting" && (children || chatGroup) && (
+          )}
+        </div>
+        {state.phase === "reconnecting" && (call || chatGroup) && (
           <p role="status" className="help">
             Восстанавливаем соединение с лобби…
           </p>

@@ -7,8 +7,6 @@ import type { Chat } from "../features/chat/Chat";
 import type { Diagnostics } from "../features/diagnostics/Diagnostics";
 import type { Lobby } from "../features/lobby/Lobby";
 import { LobbyView } from "../features/lobby/LobbyView";
-import { CallBar } from "../features/rooms/CallBar";
-import { CallPanel } from "../features/rooms/CallPanel";
 import { applyAudioSettings } from "../features/settings/applyAudioSettings";
 import type { AudioDevices } from "../features/settings/AudioDevices";
 import { SettingsDialog, type SettingsChange } from "../features/settings/SettingsDialog";
@@ -51,7 +49,9 @@ export default function App({
   playSound,
   update,
 }: AppProps) {
-  const [{ accent, audio }, setSettings] = useState(() => loadSettings(settingsStore, devices));
+  const [{ accent, audio, chatOpen }, setSettings] = useState(() =>
+    loadSettings(settingsStore, devices),
+  );
   const accountState = useAccount(account);
   const { name } = accountState;
   const lobbyState = useSyncExternalStore(lobby.subscribe, lobby.getSnapshot);
@@ -83,8 +83,13 @@ export default function App({
     // Except from the open mic to voice activation, a new mode starts with the microphone off.
     const nextMode = change.audio.mode;
     if (mode !== nextMode && (nextMode === "ptt" || mode !== "open")) setStartMic(false);
-    setSettings({ audio: change.audio, accent: change.accent });
+    setSettings((settings) => ({ ...settings, audio: change.audio, accent: change.accent }));
     return true;
+  }
+
+  function changeChatOpen(chatOpen: boolean) {
+    settingsStore.saveChatOpen(chatOpen);
+    setSettings((settings) => ({ ...settings, chatOpen }));
   }
 
   async function join(group: string, micEnabled: boolean, accessCode: string) {
@@ -99,7 +104,7 @@ export default function App({
 
   const signedIn = accountState.phase === "signed-in" && !accountState.fresh;
   const groupName = lobbyState.groups.find((group) => group.id === call?.room)?.name;
-  const callProps = call && {
+  const currentCall = call && {
     talk: pushToTalk ? { talkKey, shortcuts, onHold } : undefined,
     call: { ...call, room: groupName ?? "Группа" },
     busy,
@@ -107,33 +112,40 @@ export default function App({
     onMic: (enabled: boolean) => void session.setMicEnabled(enabled),
     onAudio: (deafened: boolean) => void session.setDeafened(deafened),
     onRetryPlayback: () => void session.retryPlayback(),
+    onVolumeChange: (id: string, value: number) => session.setUserVolume(id, value),
     onLeave: () => void session.leave(),
   };
 
   // The lobby connects only when it is shown, so an update at the start interrupts nothing.
   if (updateState?.starting) return <UpdateScreen state={updateState} accent={accent} />;
 
+  const settings = (
+    <SettingsDialog
+      nickname={signedIn ? name : undefined}
+      account={signedIn ? account : undefined}
+      inCall={!!call}
+      accent={accent}
+      audio={audio}
+      devices={devices}
+      diagnostics={diagnostics}
+      globalKey={shortcuts.global}
+      micOn={micOn}
+      disabled={busy || (phase !== "disconnected" && phase !== "connected")}
+      onSave={changeSettings}
+    />
+  );
+
   return (
-    <div className="app" data-accent={accent}>
-      <header>
-        <div className="brand">
-          <img src="/dadis.svg" alt="" />
-          Dadis
-        </div>
-        <SettingsDialog
-          nickname={signedIn ? name : undefined}
-          account={signedIn ? account : undefined}
-          inCall={!!call}
-          accent={accent}
-          audio={audio}
-          devices={devices}
-          diagnostics={diagnostics}
-          globalKey={shortcuts.global}
-          micOn={micOn}
-          disabled={busy || (phase !== "disconnected" && phase !== "connected")}
-          onSave={changeSettings}
-        />
-      </header>
+    <div className={signedIn ? "app signed-in" : "app"} data-accent={accent}>
+      {!signedIn && (
+        <header>
+          <div className="brand">
+            <img src="/dadis.svg" alt="" />
+            Dadis
+          </div>
+          {settings}
+        </header>
+      )}
       {update && updateState && (
         <UpdateBanner
           state={updateState}
@@ -154,15 +166,11 @@ export default function App({
             onStartMic={setStartMic}
             talkKey={pushToTalk ? keyName(talkKey) : undefined}
             onJoin={join}
-            callBar={callProps && <CallBar {...callProps} />}
-          >
-            {callProps && (
-              <CallPanel
-                {...callProps}
-                onVolumeChange={(id, value) => session.setUserVolume(id, value)}
-              />
-            )}
-          </LobbyView>
+            chatOpen={chatOpen}
+            onChatOpen={changeChatOpen}
+            call={currentCall ?? undefined}
+            settings={settings}
+          />
         ) : (
           <AccountEntry account={account} state={accountState} />
         )}

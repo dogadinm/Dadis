@@ -1,25 +1,35 @@
 .lobby-layout {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: clamp(204px, 25vw, 268px) minmax(0, 1fr);
-  gap: clamp(16px, 2.2vw, 30px);
-  align-items: stretch;
-  --lobby-height: clamp(390px, 81vh, 735px);
-  --lobby-foot: clamp(74px, 12.5vh, 98px);
-  --lobby-gap: 16px;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: var(--gap);
 }
-.group-sidebar,
-.lobby-login,
-.mic-preference {
+.lobby-side,
+.lobby-login {
   background: #21212f;
   border: 1px solid var(--line);
-  border-radius: 21px;
+  border-radius: 18px;
 }
-.group-sidebar {
-  padding: 14px;
-  min-width: 0;
+.lobby-side {
+  min-height: 0;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  height: var(--lobby-height);
+}
+.group-sidebar {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.group-sidebar .brand {
+  gap: 8px;
+  padding: 2px 6px 11px;
+  font-size: 19px;
+}
+.group-sidebar .brand img {
+  width: 27px;
 }
 .lobby-home,
 .group-row {
@@ -33,8 +43,7 @@
 }
 .group-row,
 .group-heading,
-.lobby-identity,
-.mic-preference,
+.own-identity,
 .lobby-instruction,
 .lobby-login label span {
   display: flex;
@@ -51,10 +60,9 @@
 }
 .group-link.lobby-home {
   flex: none;
-  min-height: 46px;
 }
 .group-link span,
-.lobby-identity strong {
+.own-identity > div > strong {
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
@@ -68,8 +76,8 @@
 }
 .group-heading {
   justify-content: space-between;
-  margin: 16px 0 7px;
-  padding: 14px 0 0 11px;
+  margin: 11px 0 5px;
+  padding: 11px 0 0 11px;
   border-top: 1px solid var(--line);
 }
 .group-heading h2 {
@@ -79,9 +87,8 @@
   letter-spacing: 1.4px;
 }
 .group-heading button,
-.remove-group,
 .open-chat,
-.lobby-identity button {
+.open-menu {
   min-height: 32px;
   width: 32px;
   color: var(--muted);
@@ -92,7 +99,8 @@
   color: var(--accent);
 }
 .group-heading button:hover,
-.lobby-identity button:hover {
+.open-chat:hover,
+.open-menu:hover {
   background: #ffffff13;
 }
 .group-list {
@@ -103,29 +111,40 @@
   padding: 2px;
   margin: 0 -2px;
 }
+.group-row {
+  flex-wrap: wrap;
+}
 .group-row + .group-row {
   margin-top: 4px;
 }
-.remove-group,
-.open-chat {
-  color: #9896b3;
-}
-.remove-group {
+.open-menu {
   margin-right: 4px;
-}
-.open-chat:hover {
-  background: #ffffff13;
 }
 .open-chat[aria-pressed="true"] {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
-.remove-group:hover {
-  color: var(--coral);
-  background: #ff8ea018;
+.group-menu {
+  flex-basis: 100%;
+  margin: 0 6px 6px;
+  padding: 5px;
+  border: 1px solid #ffffff24;
+  border-radius: 12px;
+  background: #2d2d3f;
 }
-.group-row {
-  flex-wrap: wrap;
+.group-menu button {
+  width: 100%;
+  min-height: 36px;
+  justify-content: flex-start;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.remove-group {
+  color: var(--coral);
+}
+.remove-group:hover:enabled {
+  background: #ff8ea018;
 }
 .group-people {
   flex-basis: 100%;
@@ -136,7 +155,7 @@
 /* The people in the lobby. However many there are, the groups below them stay reachable. */
 .group-sidebar > .group-people {
   flex: none;
-  max-height: 35%;
+  max-height: 32%;
   overflow: auto;
   padding-top: 4px;
 }
@@ -165,29 +184,38 @@
   font-size: 13px;
   color: var(--muted);
 }
-.lobby-identity {
-  gap: 10px;
+.own-panel {
+  display: grid;
+  gap: 11px;
+  margin-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
-  padding: 15px 3px 2px;
-  margin-top: 12px;
 }
-.lobby-identity img {
-  width: 37px;
+.own-identity {
+  min-width: 0;
+  gap: 10px;
 }
-.lobby-identity div {
+.own-identity > .avatar {
+  width: 38px;
+}
+.own-identity > div {
   flex: 1;
   min-width: 0;
 }
-.lobby-identity strong {
+.own-identity > div > strong {
   display: block;
   font-weight: 750;
+  line-height: 1.35;
 }
-.lobby-identity span {
+.own-identity > div > span {
   display: block;
   font-size: 12px;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.lobby-identity span::before {
+.own-identity > div > span::before {
   content: "";
   display: inline-block;
   width: 7px;
@@ -196,8 +224,20 @@
   border-radius: 50%;
   background: var(--online);
 }
-.group-sidebar:has(#new-group:disabled) .lobby-identity span::before {
+.own-identity [data-lost="true"]::before {
   background: #ffcb8b;
+}
+.own-identity [data-active="false"]::before {
+  background: var(--muted);
+}
+.own-controls p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.own-controls > svg {
+  margin-inline: 14px;
+  color: var(--muted);
 }
 #group-dialog p {
   overflow-wrap: anywhere;
@@ -207,49 +247,24 @@
 }
 .lobby-content {
   min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
-.lobby-layout .lobby-content .scene {
-  height: calc(var(--lobby-height) - var(--lobby-foot) - var(--lobby-gap));
-  border-radius: 21px;
+.lobby-panes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--gap);
 }
 .lobby-instruction {
   gap: 9px;
-  padding: 12px 18px;
-  border-radius: 15px;
+  padding: 11px 18px;
+  border-radius: 14px;
   text-align: center;
   font-weight: 680;
-  font-size: clamp(13px, 1.5vw, 16px);
   background: #191735cf;
   box-shadow: inset 0 0 0 1px #ffffff22;
-}
-.mic-preference,
-.lobby-content .info-card {
-  min-height: var(--lobby-foot);
-  padding: 12px clamp(14px, 2.4vw, 25px);
-  margin-top: var(--lobby-gap);
-}
-.mic-preference {
-  justify-content: space-between;
-  gap: 12px;
-}
-.mic-preference strong {
-  font-size: clamp(15px, 1.8vw, 18px);
-}
-.mic-preference p {
-  color: var(--muted);
-  font-size: 13px;
-  margin-top: 3px;
-}
-.mic-preference button {
-  min-width: 87px;
-  height: 40px;
-  border-radius: 12px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-.mic-preference button[aria-pressed="false"] {
-  background: #ffffff0c;
-  color: #cac7db;
 }
 .lobby-login {
   display: grid;
@@ -291,19 +306,61 @@
   width: 100%;
   margin-top: 24px;
 }
+@media (max-width: 960px) {
+  .lobby-panes {
+    flex-direction: column;
+  }
+}
+/* The groups move above the scene, the controls of the user below it. */
 @media (max-width: 710px) {
   .lobby-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    --lobby-height: clamp(355px, 56vh, 495px);
-    --lobby-foot: 74px;
-    --lobby-gap: 12px;
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  }
+  .lobby-side {
+    display: contents;
+  }
+  .group-sidebar,
+  .own-panel {
+    padding: 9px;
+    background: #21212f;
+    border: 1px solid var(--line);
+    border-radius: 16px;
   }
   .group-sidebar {
-    height: auto;
-    padding: 10px;
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .group-sidebar .brand {
+    display: none;
+  }
+  .own-panel {
+    order: 1;
+    margin: 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .own-identity > .avatar {
+    width: 34px;
+  }
+  .own-controls {
+    min-width: 0;
+  }
+  .own-controls .round {
+    width: 46px;
+  }
+  .own-controls .talk-button {
+    flex: none;
+    padding: 0 10px;
+  }
+  .own-controls #leave-btn {
+    flex: none;
+    width: 46px;
+  }
+  .own-controls #leave-btn > span {
+    display: none;
+  }
+  .own-controls p {
+    max-width: 104px;
   }
   .group-heading {
     margin: 0;
@@ -317,6 +374,7 @@
   .group-list {
     grid-column: span 2;
     display: flex;
+    align-items: flex-start;
     gap: 8px;
     padding: 4px 1px 3px;
   }
@@ -335,27 +393,11 @@
   }
   .group-sidebar > .group-people {
     grid-area: 2 / span 2;
-    max-height: 62px;
+    max-height: 32px;
   }
   .group-people li {
     min-width: 0;
     gap: 6px;
-  }
-  .lobby-identity {
-    grid-column: span 2;
-    padding: 6px 6px 0;
-    margin-top: 4px;
-  }
-  .lobby-identity img {
-    width: 26px;
-  }
-  .lobby-identity div {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .lobby-identity span {
-    flex-shrink: 0;
   }
   .lobby-login {
     grid-template-columns: 1fr;
@@ -363,14 +405,5 @@
   .lobby-login .entry-art {
     height: 175px;
     --portrait: 66px;
-  }
-  .lobby-content .scene-heading {
-    flex-wrap: wrap;
-  }
-  .lobby-content .controls {
-    gap: 6px;
-  }
-  .lobby-content .controls #leave-btn {
-    padding: 0 14px;
   }
 }

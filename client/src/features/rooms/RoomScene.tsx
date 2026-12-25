@@ -4,12 +4,13 @@ import { Landscape } from "../../shared/art/Landscape";
 interface RoomSceneProps {
   title: string;
   subtitle: ReactNode;
-  status?: ReactNode;
+  // Stands opposite the title.
+  action?: ReactNode;
   children: ReactNode;
-  controls: ReactNode;
+  controls?: ReactNode;
 }
 
-export function RoomScene({ title, subtitle, status, children, controls }: RoomSceneProps) {
+export function RoomScene({ title, subtitle, action, children, controls }: RoomSceneProps) {
   return (
     <section className="scene" aria-labelledby="room-title">
       <Landscape />
@@ -20,10 +21,10 @@ export function RoomScene({ title, subtitle, status, children, controls }: RoomS
           </h1>
           <div className="room-subtitle">{subtitle}</div>
         </div>
-        {status}
+        {action}
       </div>
       {children}
-      <div className="controls">{controls}</div>
+      {controls && <div className="controls">{controls}</div>}
     </section>
   );
 }

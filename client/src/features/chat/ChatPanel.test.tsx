@@ -18,7 +18,16 @@ function setup(content: Partial<ChatSnapshot> = {}, drafts = new Map<string, str
   function Owner() {
     const state = useSyncExternalStore(chat.subscribe, chat.getSnapshot);
     const group = { id: "games", name: "Игры" };
-    return <ChatPanel chat={chat} state={state} group={group} name="Вася" drafts={drafts} />;
+    return (
+      <ChatPanel
+        chat={chat}
+        state={state}
+        group={group}
+        name="Вася"
+        drafts={drafts}
+        onClose={chat.close}
+      />
+    );
   }
   const { unmount } = render(<Owner />);
   const input = screen.getByLabelText<HTMLTextAreaElement>("Сообщение");

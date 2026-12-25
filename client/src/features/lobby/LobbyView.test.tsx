@@ -82,11 +82,12 @@ function setup(initial: Partial<LobbySnapshot> = {}) {
     },
   });
 
-  // Owns the same state as App and shows the current call in one line.
+  // Owns the same state as App.
   function Owner() {
     const state = useSyncExternalStore(lobby.subscribe, lobby.getSnapshot);
     const voice = useVoiceSession(session);
     const [startMic, setStartMic] = useState(true);
+    const [chatOpen, setChatOpen] = useState(false);
     const name = "Alex";
     return (
       <LobbyView
@@ -101,10 +102,24 @@ function setup(initial: Partial<LobbySnapshot> = {}) {
         onJoin={async (id, micEnabled, accessCode) => {
           await session.join(id, name, { micEnabled, accessCode });
         }}
-        callBar={voice.call && <p>Под чатом: {voice.call.room}</p>}
-      >
-        {voice.call && <p>Звонок: {voice.call.room}</p>}
-      </LobbyView>
+        chatOpen={chatOpen}
+        onChatOpen={setChatOpen}
+        call={
+          voice.call
+            ? {
+                call: { ...voice.call, room: `Звонок: ${voice.call.room}` },
+                busy: voice.busy,
+                reconnecting: false,
+                onMic() {},
+                onAudio() {},
+                onVolumeChange() {},
+                onRetryPlayback() {},
+                onLeave: () => void session.leave(),
+              }
+            : undefined
+        }
+        settings={null}
+      />
     );
   }
 
@@ -226,28 +241,54 @@ it("starts no call when unmounted while leaving the previous one", async () => {
   expect(session.getSnapshot().phase).toBe("disconnected");
 });
 
-it("opens the chat of any group without touching the call and closes it on the way back", async () => {
+it("opens the chat of any group without touching the call and follows the user into a group", async () => {
   const { chat, session, request } = setup();
   await press("Чат группы «Музыка»");
   expect(chat.open).toHaveBeenLastCalledWith("music");
-  expect(screen.getByRole("heading", { name: "Музыка" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Музыка чат" })).toBeTruthy();
   expect(request).not.toHaveBeenCalled();
 
   await enterGames();
-  expect(screen.queryByLabelText("Сообщение")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Игры чат" })).toBeTruthy();
   await press("Чат группы «Музыка»");
-  expect(screen.getByText("Под чатом: games")).toBeTruthy();
-  expect(session.getSnapshot().phase).toBe("connected");
-  await press("Игры");
   expect(screen.getByText("Звонок: games")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Музыка чат" })).toBeTruthy();
+  await press("Игры");
+  expect(screen.getByRole("heading", { name: "Игры чат" })).toBeTruthy();
+  await press("Закрыть чат");
+  expect(screen.queryByLabelText("Сообщение")).toBeNull();
+  await press("Чат");
+  expect(chat.open).toHaveBeenLastCalledWith("games");
+  expect(session.getSnapshot().phase).toBe("connected");
   expect(request).toHaveBeenCalledOnce();
+});
+
+it("asks to delete a group only from its menu", async () => {
+  const { lobby } = setup();
+  expect(screen.queryByRole("button", { name: "Удалить группу" })).toBeNull();
+  const menu = button("Действия с группой «Музыка»");
+  await press("Действия с группой «Музыка»");
+  expect(menu.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(menu, { key: "Escape" });
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+
+  // JSDOM does not implement native modal dialogs.
+  const dialog = document.querySelector("dialog")!;
+  dialog.showModal = () => dialog.setAttribute("open", "");
+  dialog.close = () => dialog.removeAttribute("open");
+  await press("Действия с группой «Музыка»");
+  await press("Удалить группу");
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(lobby.remove).not.toHaveBeenCalled();
+  await press("Удалить");
+  expect(lobby.remove).toHaveBeenCalledExactlyOnceWith("music");
 });
 
 it("closes the chat of a deleted group but keeps it while the lobby reconnects", async () => {
   const { chat, update } = setup();
   await press("Чат группы «Музыка»");
   update({ phase: "reconnecting" });
-  expect(screen.getByRole("heading", { name: "Музыка" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Музыка чат" })).toBeTruthy();
   update({ phase: "online", groups: [games] });
   expect(chat.close).toHaveBeenCalled();
   expect(screen.getByRole("heading", { name: "Лобби" })).toBeTruthy();
@@ -277,6 +318,7 @@ it("shows who is in the lobby and moves people into the group they join", () => 
   const names = (label: string) =>
     [...(screen.queryByRole("list", { name: label })?.children ?? [])].map((row) => row.textContent);
   expect(names("В лобби")).toEqual(["Боб", "Ева"]);
+  expect(names("Люди в лобби")).toEqual(["Боб", "Ева"]);
 
   update({ calls: [{ group: "games", people: [bob] }] });
   expect(names("В лобби")).toEqual(["Ева"]);

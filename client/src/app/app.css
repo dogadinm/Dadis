@@ -3,6 +3,21 @@
   margin-inline: auto;
   padding-bottom: 18px;
 }
+/* The lobby fills the window and never scrolls as a whole. */
+.app.signed-in {
+  --gap: 14px;
+  width: 100%;
+  height: 100dvh;
+  padding: var(--gap);
+  display: flex;
+  flex-direction: column;
+}
+.signed-in > main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 header {
   display: flex;
   align-items: center;
@@ -36,8 +51,18 @@ header {
     width: 30px;
   }
 }
+@media (max-width: 960px) {
+  .app.signed-in {
+    --gap: 12px;
+  }
+}
+@media (max-width: 710px) {
+  .app.signed-in {
+    --gap: 8px;
+  }
+}
 @media (max-height: 580px) {
-  .app {
+  .app:not(.signed-in) {
     padding-bottom: 8px;
   }
 }

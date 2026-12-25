@@ -11,7 +11,7 @@ client/
       account/          первый вход, ключ и его замена
       lobby/            общее лобби и список групп
       chat/             чат группы
-      rooms/            сцена комнаты и панель звонка
+      rooms/            сцена комнаты и звонок в ней
       voice/            участники и кнопки звонка, в engine — голосовые движки
       settings/         окно настроек и проверка звука
       diagnostics/      журнал и статистика звонка
@@ -71,11 +71,11 @@ scripts/                локальный запуск и сборки
 | Задача | Модуль |
 | --- | --- |
 | Выбрать реализацию голосового движка | [main.tsx](../client/src/main.tsx) |
-| Собрать экран из входа, лобби, настроек и панели звонка | [app/App.tsx](../client/src/app/App.tsx) |
+| Собрать экран из входа, лобби и настроек | [app/App.tsx](../client/src/app/App.tsx) |
 | Изменить первый вход и ключ аккаунта | [features/account](../client/src/features/account/), запросы в [DadisAccount](../client/src/adapters/dadis/DadisAccount.ts) |
-| Изменить лобби и управление группами | [features/lobby](../client/src/features/lobby/) |
+| Изменить лобби, управление группами и свою панель слева внизу | [features/lobby](../client/src/features/lobby/) |
 | Изменить чат | [features/chat](../client/src/features/chat/), запросы в [DadisChat](../client/src/adapters/dadis/DadisChat.ts) |
-| Изменить сцену и панель звонка | [features/rooms](../client/src/features/rooms/) |
+| Изменить сцену и звонок в ней | [features/rooms](../client/src/features/rooms/) |
 | Изменить отображение участников и кнопок | [features/voice/components](../client/src/features/voice/components/) |
 | Изменить окно настроек | [features/settings](../client/src/features/settings/) |
 | Изменить звуки входа и выхода | [CallSounds.ts](../client/src/features/voice/CallSounds.ts) решает, когда играть, [playCallSound.ts](../client/src/adapters/platform/playCallSound.ts) задаёт сами ноты |
@@ -171,7 +171,7 @@ scripts/                локальный запуск и сборки
 
 Под строкой «Лобби» стоят те, у кого Dadis открыт, но кто сейчас не разговаривает. LiveKit для этого не нужен: [online.rs](../server/livekit/src/online.rs) считает открытые соединения с лобби, и человек с двумя компьютерами остаётся в списке один. Версия Dadis у него значения не имеет.
 
-Сервер присылает всех, у кого открыт Dadis, а тех, кто в звонке, убирает из списка [GroupSidebar](../client/src/features/lobby/GroupSidebar.tsx). Поэтому никто не показан дважды. Dadis в трее тоже считается открытым. Закрытый Dadis исчезает сразу, а при внезапном обрыве сети человек остаётся в списке до двух с половиной минут.
+Сервер присылает всех, у кого открыт Dadis, а тех, кто в звонке, убирает из списка [LobbyView](../client/src/features/lobby/LobbyView.tsx). Поэтому никто не показан дважды. Dadis в трее тоже считается открытым. Закрытый Dadis исчезает сразу, а при внезапном обрыве сети человек остаётся в списке до двух с половиной минут.
 
 ## Аккаунты
 
@@ -214,7 +214,7 @@ scripts/                локальный запуск и сборки
 
 Удалённую группу [lobby.rs](../server/livekit/src/lobby.rs) через 30 дней стирает из базы вместе с сообщениями. Раз в минуту он же проверяет, не вернул ли владелец группу командой.
 
-Какой чат открыт, знает снимок `Chat`. Пока он открыт, [LobbyView](../client/src/features/lobby/LobbyView.tsx) показывает [ChatPanel](../client/src/features/chat/ChatPanel.tsx) вместо панели звонка, а под ним [CallBar](../client/src/features/rooms/CallBar.tsx). Ссылки Dadis.exe отдаёт браузеру через [links.rs](../client/src-tauri/src/links.rs), открываются только `http` и `https`. В диагностику сообщения не попадают.
+Какой чат открыт, знает снимок `Chat`. Пока он открыт, [LobbyView](../client/src/features/lobby/LobbyView.tsx) показывает [ChatPanel](../client/src/features/chat/ChatPanel.tsx) рядом со сценой. Был ли чат открыт, хранится в `dadis-chat-open`, и при входе в группу он открывается сам или остаётся закрытым. Ссылки Dadis.exe отдаёт браузеру через [links.rs](../client/src-tauri/src/links.rs), открываются только `http` и `https`. В диагностику сообщения не попадают.
 
 ## Защита сервера
 
@@ -248,7 +248,7 @@ scripts/                локальный запуск и сборки
 
 ## Интерфейс комнаты
 
-[RoomScene](../client/src/features/rooms/RoomScene.tsx) показывает пейзаж и панель управления в лобби и во время звонка. [CallPanel](../client/src/features/rooms/CallPanel.tsx) получает участников и состояние звука из `VoiceSession`. Аватары подбираются локально. Громкость каждого человека меняется от 0 до 200%. [LocalSettingsStore](../client/src/adapters/platform/LocalSettingsStore.ts) хранит её на этом компьютере в `dadis-volumes` по постоянному ID из [аккаунта](#аккаунты), поэтому она сохраняется после перезапуска и смены имени.
+[RoomScene](../client/src/features/rooms/RoomScene.tsx) показывает пейзаж с людьми в лобби и во время звонка. Свои кнопки, микрофон, звук, выход и настройки, держит [OwnPanel](../client/src/features/lobby/OwnPanel.tsx): она стоит на одном месте в лобби, в звонке и рядом с чатом. Когда окно уже 960 пикселей, сцена превращается в полосу над чатом, а уже 710 группы переходят наверх, своя панель вниз, и рядом с чатом сцена скрыта. [CallPanel](../client/src/features/rooms/CallPanel.tsx) получает участников и состояние звука из `VoiceSession`. Аватары подбираются локально. Громкость каждого человека меняется от 0 до 200%. [LocalSettingsStore](../client/src/adapters/platform/LocalSettingsStore.ts) хранит её на этом компьютере в `dadis-volumes` по постоянному ID из [аккаунта](#аккаунты), поэтому она сохраняется после перезапуска и смены имени.
 
 До 100% громкость задаёт обычный элемент `audio`. Выше [VolumeBoost](../client/src/features/voice/engine/playback/VolumeBoost.ts) проводит звук этого человека через усилитель Web Audio с ограничителем пиков. Если усилитель не запустился, человека слышно на 100%.
 

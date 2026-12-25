@@ -1,17 +1,17 @@
-import { Headphones, Keyboard, LoaderCircle, Mic, MicOff, RotateCw } from "lucide-react";
+import { Headphones, LoaderCircle, RotateCw, UsersRound } from "lucide-react";
 import { Avatar } from "../../shared/Avatar";
 import { RoomScene } from "../rooms/RoomScene";
-import type { LobbySnapshot } from "./Lobby";
+import type { LobbySnapshot, Profile } from "./Lobby";
 
 interface LobbySceneProps {
-  title: string;
+  // The group that is being opened.
+  opening?: string;
   name: string;
+  // Everyone who is in the lobby, with the user.
+  people: readonly Profile[];
   state: LobbySnapshot;
   // A group call is being opened or closed.
   pending: boolean;
-  startMic: boolean;
-  onStartMic: (enabled: boolean) => void;
-  talkKey?: string;
   onCancel: () => void;
   onRetry: () => void;
 }
@@ -22,34 +22,37 @@ function instruction({ phase, groups }: LobbySnapshot) {
   return groups.length ? "Выберите группу для разговора" : "Создайте первую группу кнопкой «+»";
 }
 
-function microphoneHint(startMic: boolean, talkKey?: string) {
-  if (talkKey) return `Чтобы говорить, удерживайте ${talkKey}`;
-  return startMic ? "Микрофон включится автоматически" : "Микрофон останется выключенным";
-}
-
-// The silent lobby between calls: its connection and the microphone choice for the next group.
+// The silent lobby between calls: who is there and the state of the connection.
 export function LobbyScene({
-  title,
+  opening,
   name,
+  people,
   state,
   pending,
-  startMic,
-  onStartMic,
-  talkKey,
   onCancel,
   onRetry,
 }: LobbySceneProps) {
   // Without a login form the user stays here after a failure and can only try again.
-  const failure = state.phase === "offline" ? state.error : null;
+  const failed = state.phase === "offline" && state.error;
+  // Without a connection, and on the way into a group, only the user is certain.
+  const shown = !opening && people.length ? people : [{ id: "", name }];
+  const waiting = pending || failed;
   return (
-    <>
+    <div id="lobby-panel" className={waiting ? undefined : "quiet"}>
       <RoomScene
-        title={title}
+        title={opening ?? (failed ? "Лобби недоступно" : "Лобби")}
         subtitle={
-          <>
-            <MicOff size={16} />
-            Микрофон выключен
-          </>
+          failed ? (
+            "Проверьте соединение и версию приложения"
+          ) : opening ? (
+            "Входим в группу…"
+          ) : state.phase === "online" ? (
+            <>
+              <UsersRound size={16} /> {shown.length} в лобби
+            </>
+          ) : (
+            "Нет связи"
+          )
         }
         controls={
           pending ? (
@@ -57,7 +60,7 @@ export function LobbyScene({
               <LoaderCircle size={17} className="spinner" />
               Отмена
             </button>
-          ) : failure ? (
+          ) : failed ? (
             <button className="primary" onClick={onRetry}>
               <RotateCw size={17} />
               Повторить вход
@@ -74,45 +77,22 @@ export function LobbyScene({
           )
         }
       >
-        <div className="players">
-          <div className="player">
-            <Avatar name={name} />
-            <span className="name-tag">
-              <span>{name}</span>
-            </span>
-          </div>
-        </div>
+        <ul className={shown.length > 4 ? "players many" : "players"} aria-label="Люди в лобби">
+          {shown.map((person) => (
+            <li key={person.id}>
+              <div className="player">
+                <Avatar name={person.name} />
+                <span className="name-tag">
+                  <span className="pname" title={person.name}>
+                    {person.name}
+                  </span>
+                  {person.name === name && <span className="self">вы</span>}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
       </RoomScene>
-      <div className="mic-preference">
-        {failure ? (
-          <div>
-            <strong>Лобби недоступно</strong>
-            <p>Проверьте соединение и версию приложения.</p>
-          </div>
-        ) : (
-          <>
-            <div>
-              <strong>При входе в группу</strong>
-              <p>{microphoneHint(startMic, talkKey)}</p>
-            </div>
-            {talkKey ? (
-              <Keyboard size={22} />
-            ) : (
-              <button
-                type="button"
-                id="join-mic"
-                aria-label="Микрофон при входе в группу"
-                disabled={pending}
-                aria-pressed={startMic}
-                onClick={() => onStartMic(!startMic)}
-              >
-                {startMic ? <Mic size={18} /> : <MicOff size={18} />}
-                {startMic ? "Вкл" : "Выкл"}
-              </button>
-            )}
-          </>
-        )}
-      </div>
-    </>
+    </div>
   );
 }

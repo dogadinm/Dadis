@@ -3,6 +3,7 @@ import { defaultAudio, type ClientSettings } from "../features/settings/Settings
 import { loadSettings } from "./loadSettings";
 
 const saved: ClientSettings = {
+  chatOpen: true,
   accent: "mint",
   audio: { ...defaultAudio, inputId: "usb", outputId: "headphones" },
 };

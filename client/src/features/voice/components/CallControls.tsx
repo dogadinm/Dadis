@@ -58,9 +58,9 @@ export function CallControls({
       >
         {deafened ? <HeadphoneOff /> : <Headphones />}
       </button>
-      <button id="leave-btn" onClick={onLeave}>
-        <PhoneOff size={19} />
-        Выйти
+      <button id="leave-btn" aria-label="Выйти" title="Выйти из звонка" onClick={onLeave}>
+        <PhoneOff size={18} />
+        <span>Выйти</span>
       </button>
     </>
   );

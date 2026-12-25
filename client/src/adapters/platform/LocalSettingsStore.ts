@@ -13,6 +13,7 @@ import { MAX_VOLUME } from "../../voice";
 const keys = {
   audio: "dadis-audio",
   accent: "dadis-accent",
+  chat: "dadis-chat-open",
   volumes: "dadis-volumes",
 };
 
@@ -74,6 +75,7 @@ export class LocalSettingsStore implements SettingsStore, VolumeStore {
     return {
       audio: loadAudio(),
       accent: accent === "mint" || accent === "sky" ? accent : "lilac",
+      chatOpen: read(keys.chat) === "true",
     };
   }
 
@@ -84,6 +86,10 @@ export class LocalSettingsStore implements SettingsStore, VolumeStore {
 
   saveAccent(accent: Accent) {
     save(keys.accent, accent);
+  }
+
+  saveChatOpen(open: boolean) {
+    save(keys.chat, String(open));
   }
 
   loadVolume(person: string) {

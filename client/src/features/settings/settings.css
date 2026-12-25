@@ -18,6 +18,17 @@
   white-space: nowrap;
 }
 
+.own-identity .server-toggle {
+  flex: none;
+  width: 32px;
+  margin-left: -6px;
+  padding: 0;
+  color: var(--muted);
+}
+.own-identity .server-toggle > span {
+  display: none;
+}
+
 .settings-dialog {
   width: min(458px, calc(100vw - 28px));
   max-width: none;

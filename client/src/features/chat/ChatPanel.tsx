@@ -12,30 +12,28 @@ interface ChatPanelProps {
   group: { id: string; name: string };
   name: string;
   drafts: Map<string, string>;
+  onClose: () => void;
 }
 
 // How close to the oldest message on the screen older ones are requested, in pixels.
 const ahead = 150;
 
-export function ChatPanel({ chat, state, group, name, drafts }: ChatPanelProps) {
+export function ChatPanel({ chat, state, group, name, drafts, onClose }: ChatPanelProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const { phase, items, more, loadingOlder, error } = state;
 
   return (
     <section className="chat-panel" aria-labelledby="chat-title">
       <header className="chat-heading">
-        <div>
-          <h1 id="chat-title" title={group.name}>
-            {group.name}
-          </h1>
-          <p>Чат группы</p>
-        </div>
+        <h2 id="chat-title" title={group.name}>
+          {group.name} <span>чат</span>
+        </h2>
         <button
           type="button"
           id="close-chat"
           aria-label="Закрыть чат"
           title="Закрыть чат"
-          onClick={chat.close}
+          onClick={onClose}
         >
           <X size={20} />
         </button>

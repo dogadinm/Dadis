@@ -33,14 +33,22 @@ function setup({
   lobby = friendsLobby(),
   account = friendsAccount("signed-in").account,
   audio = defaultAudio,
+  chatOpen = false,
   update,
-}: { lobby?: Lobby; account?: Account; audio?: AudioSettings; update?: AppUpdate } = {}) {
+}: {
+  lobby?: Lobby;
+  account?: Account;
+  audio?: AudioSettings;
+  chatOpen?: boolean;
+  update?: AppUpdate;
+} = {}) {
   const listen = vi.fn<Shortcuts["listen"]>(() => () => {});
   const shortcuts = { global: false, listen };
   const settingsStore = {
-    load: () => ({ audio, accent: "lilac" }),
+    load: () => ({ audio, accent: "lilac", chatOpen }),
     saveAccent: vi.fn(),
     saveAudio: vi.fn(),
+    saveChatOpen: vi.fn(),
   } satisfies SettingsStore;
   const request = vi.fn<RoomAccessProvider["request"]>(async (room, name) => ({
     room,
@@ -152,23 +160,47 @@ it("opens the lobby and waits for a group selection", async () => {
   expect(lobby.disconnect).toHaveBeenCalledOnce();
 });
 
-it("keeps the controls of the call under an open chat", async () => {
+it("shows the call next to its chat and keeps the controls in one place", async () => {
   const { leave } = setup();
-  fireEvent.click(screen.getByRole("button", { name: "Чат группы «Друзья»" }));
-  expect(screen.getByRole("heading", { name: "Друзья" })).toBeTruthy();
-  expect(screen.queryByRole("group", { name: "Текущий звонок" })).toBeNull();
-
+  const own = within(screen.getByRole("region", { name: "Вы" }));
+  expect(own.getByText("В лобби")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Друзья" }));
   await screen.findByText("На связи");
-  expect(screen.queryByLabelText("Сообщение")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Чат группы «Друзья»" }));
-  const bar = within(screen.getByRole("group", { name: "Текущий звонок" }));
-  expect(bar.getByText("Вы в звонке")).toBeTruthy();
+  expect(own.getByText("Микрофон включён")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Чат" }));
+  expect(screen.getByLabelText("Сообщение")).toBeTruthy();
+  expect(screen.getByRole("list", { name: "Участники" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Чат" })).toBeNull();
   expect(leave).not.toHaveBeenCalled();
-  fireEvent.click(bar.getByRole("button", { name: "Выйти" }));
+  fireEvent.click(own.getByRole("button", { name: "Выйти" }));
   await waitFor(() => expect(leave).toHaveBeenCalledOnce());
   // The chat stays open without the call.
   expect(screen.getByLabelText("Сообщение")).toBeTruthy();
+});
+
+it("opens a group with its chat until the user closes one", async () => {
+  const { settingsStore } = setup({ chatOpen: true });
+  expect(screen.queryByLabelText("Сообщение")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Друзья" }));
+  await screen.findByText("На связи");
+  expect(screen.getByLabelText("Сообщение")).toBeTruthy();
+
+  // Going to the lobby is not a decision about the chat.
+  fireEvent.click(screen.getByRole("button", { name: "Лобби" }));
+  await screen.findByText("Выберите группу для разговора");
+  expect(screen.queryByLabelText("Сообщение")).toBeNull();
+  expect(settingsStore.saveChatOpen).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Друзья" }));
+  await screen.findByText("На связи");
+  fireEvent.click(screen.getByRole("button", { name: "Закрыть чат" }));
+  expect(settingsStore.saveChatOpen).toHaveBeenCalledExactlyOnceWith(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Лобби" }));
+  await screen.findByText("Выберите группу для разговора");
+  fireEvent.click(screen.getByRole("button", { name: "Друзья" }));
+  await screen.findByText("На связи");
+  expect(screen.queryByLabelText("Сообщение")).toBeNull();
 });
 
 it("shows that the call is coming back and lets the user switch the microphone meanwhile", async () => {

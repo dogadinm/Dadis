@@ -15,11 +15,16 @@ function setup() {
   return { values, store: new LocalSettingsStore() };
 }
 
-it("keeps the accent across instances and ignores an unknown one", () => {
+it("keeps the accent and the open chat across instances and ignores an unknown accent", () => {
   const { store, values } = setup();
-  expect(store.load()).toEqual({ audio: defaultAudio, accent: "lilac" });
+  expect(store.load()).toEqual({ audio: defaultAudio, accent: "lilac", chatOpen: false });
   store.saveAccent("mint");
-  expect(new LocalSettingsStore().load()).toEqual({ audio: defaultAudio, accent: "mint" });
+  store.saveChatOpen(true);
+  expect(new LocalSettingsStore().load()).toEqual({
+    audio: defaultAudio,
+    accent: "mint",
+    chatOpen: true,
+  });
   values.set("dadis-accent", "unknown");
   expect(store.load().accent).toBe("lilac");
 });
@@ -30,8 +35,9 @@ it("allows calls with defaults when storage is disabled", () => {
   }
   vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked });
   const store = new LocalSettingsStore();
-  expect(store.load()).toEqual({ audio: defaultAudio, accent: "lilac" });
+  expect(store.load()).toEqual({ audio: defaultAudio, accent: "lilac", chatOpen: false });
   expect(() => store.saveAccent("mint")).not.toThrow();
+  expect(() => store.saveChatOpen(true)).not.toThrow();
   expect(() => store.saveAudio(defaultAudio)).not.toThrow();
 });
 

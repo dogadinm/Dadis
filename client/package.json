@@ -1,6 +1,6 @@
 {
   "name": "dadis-client",
-  "version": "0.5.10",
+  "version": "0.5.12",
   "private": true,
   "type": "module",
   "scripts": {

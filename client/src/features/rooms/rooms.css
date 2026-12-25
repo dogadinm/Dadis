@@ -5,7 +5,7 @@
   border-radius: clamp(18px, 2.4vw, 28px);
   background: #312e60;
   color: white;
-  height: clamp(286px, 58vh, 585px);
+  height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   box-shadow: 0 16px 42px #05041333;
@@ -50,6 +50,7 @@
 }
 .room-subtitle {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 6px;
@@ -61,14 +62,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: 690;
-  flex: none;
-  font-size: 13px;
-  color: #fcfbff;
-  background: #17153499;
-  padding: 8px 12px;
-  border-radius: 11px;
-  border: 1px solid #ffffff24;
 }
 .connected::before {
   content: "";
@@ -96,22 +89,6 @@
   font-size: clamp(14px, 1.8vw, 17px);
   box-shadow: 0 6px 24px #14102145;
 }
-.controls .round {
-  width: var(--control);
-  padding: 0;
-}
-.round svg {
-  width: 20px;
-  height: 20px;
-}
-.controls .round:hover {
-  background: #484265;
-}
-.controls .off,
-.controls .off:hover {
-  background: #542f47;
-  color: #ff95a0;
-}
 .controls .primary {
   border: none;
   background: var(--accent);
@@ -119,160 +96,81 @@
   color: #1c1434;
   padding: 0 clamp(20px, 3.5vw, 34px);
 }
-
-.playback-warning {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-  color: var(--accent);
-  font-weight: 620;
-}
-.playback-warning button {
-  background: #302c49;
-  padding: 9px 14px;
-  border-radius: 11px;
-}
-main:has(#status, .playback-warning) .scene {
-  height: clamp(264px, 51vh, 550px);
-}
-.info-cards {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: clamp(12px, 2vw, 22px);
-}
-.info-card {
-  display: flex;
-  align-items: center;
-  gap: clamp(12px, 1.8vw, 19px);
-  min-width: 0;
-  background: #21212f;
-  border: 1px solid #ffffff15;
-  border-radius: 18px;
-  padding: clamp(14px, 2.6vh, 26px) clamp(14px, 2.1vw, 24px);
-  text-align: left;
-}
-#call-bar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: var(--lobby-foot);
-  margin-top: var(--lobby-gap);
-  padding: 10px clamp(12px, 2vw, 20px);
-  background: #21212f;
-  border: 1px solid var(--line);
-  border-radius: 21px;
-  --control: 42px;
-}
-#call-bar .card-copy > span::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 7px;
-  border-radius: 50%;
-  background: var(--online);
-}
-#call-bar .card-copy > .reconnecting::before {
-  background: #ffcb8b;
-}
-#call-bar .controls {
+.show-chat {
   flex: none;
-  margin: 0;
-  gap: 8px;
-}
-#call-bar .controls button {
-  box-shadow: none;
-  font-size: 14px;
-}
-#call-bar .controls #leave-btn {
+  height: 42px;
   padding: 0 15px;
+  border: 1px solid #ffffff2e;
+  border-radius: 13px;
+  background: #17153499;
 }
-.call-bar-sound {
-  color: var(--accent);
-}
-.info-card > .avatar {
-  width: 44px;
-  flex: none;
-}
-.card-copy {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  min-width: 0;
+.lobby-panes > :not(.chat-panel) {
   flex: 1;
-}
-.card-copy > span {
-  font-weight: 550;
-  color: var(--muted);
-  font-size: clamp(12px, 1.45vw, 14px);
-}
-.card-copy strong {
   min-width: 0;
-  font-size: clamp(15px, 1.92vw, 19px);
-  font-weight: 740;
+  min-height: 0;
 }
-.card-copy strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#voice-activity {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-#voice-activity::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
-#voice-activity[data-active="true"] {
-  color: var(--online);
-}
-@media (max-width: 690px) {
-  .scene {
-    height: clamp(254px, 49vh, 420px);
+/* A chat does not fit beside the scene, so the scene becomes a strip above it. */
+@media (max-width: 960px) {
+  .lobby-panes:has(.chat-panel) > .quiet {
+    display: none;
   }
-  main:has(#status, .playback-warning) .scene {
-    height: clamp(230px, 43vh, 380px);
+  .lobby-panes:has(.chat-panel) .scene {
+    grid-template: minmax(0, 1fr) / auto minmax(0, 1fr) auto;
+    align-items: center;
+    height: 118px;
   }
+  .lobby-panes:has(.chat-panel) > :not(.chat-panel) {
+    flex: none;
+  }
+  .lobby-panes:has(.chat-panel) .scene::before {
+    background: linear-gradient(90deg, #19123fe6, #19123f99 40%, #19123f59);
+  }
+  .lobby-panes:has(.chat-panel) .scene-heading {
+    padding: 0 0 0 20px;
+  }
+  .lobby-panes:has(.chat-panel) h1 {
+    font-size: 22px;
+  }
+  .lobby-panes:has(.chat-panel) .room-subtitle {
+    font-size: 13px;
+    margin-top: 3px;
+  }
+  .lobby-panes:has(.chat-panel) .players {
+    flex-wrap: nowrap;
+    justify-content: safe flex-end;
+    padding: 8px 16px;
+    gap: 6px;
+    --portrait: 46px;
+    --tag-width: 72px;
+  }
+  .lobby-panes:has(.chat-panel) .player {
+    gap: 8px;
+  }
+  .lobby-panes:has(.chat-panel) .name-tag {
+    gap: 3px;
+    padding: 2px 6px;
+    font-size: 12px;
+  }
+  .lobby-panes:has(.chat-panel) .self {
+    display: none;
+  }
+  .lobby-panes:has(.chat-panel) .controls {
+    margin: 0 16px 0 0;
+  }
+}
+@media (max-width: 710px) {
   .room-subtitle {
     font-size: 12px;
     margin-top: 3px;
   }
-  .connected {
-    padding: 6px 9px;
-    font-size: 12px;
+  /* Here only the chat itself fits. The people are still in the list of the group. */
+  .lobby-panes:has(.chat-panel) > #call-panel:not(:has(.controls)) {
+    display: none;
   }
-  .controls {
-    gap: 8px;
+  .lobby-panes:has(.chat-panel) .scene {
+    height: 84px;
   }
-  .info-cards {
-    grid-auto-flow: row;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 9px;
-  }
-  .info-card {
-    padding: 9px 13px;
-    border-radius: 14px;
-  }
-  .card-copy {
-    gap: 0;
-  }
-  .playback-warning {
-    font-size: 12px;
-    gap: 6px;
-  }
-  #call-panel:has(.many) .scene {
-    height: clamp(304px, 58vh, 460px);
-  }
-  #call-panel:has(.many) .info-cards {
-    margin-top: 9px;
+  .lobby-panes:has(.chat-panel) .players {
+    --portrait: 34px;
   }
 }
