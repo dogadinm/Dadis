@@ -5,15 +5,16 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use dadis_core::access::account_key::fingerprint;
 use dadis_protocol::account::Profile;
 use jsonwebtoken::{EncodingKey, Header, encode};
 use serde::Serialize;
-use uuid::Uuid;
 
 use crate::config::Config;
 
-/// Lifetime of a room access token.
-const TOKEN_TTL: Duration = Duration::from_secs(6 * 60 * 60); // 6 hours
+/// Enough to join. The client asks for a new token for every attempt, and LiveKit itself renews
+/// the token of a person who is already in the room.
+const TOKEN_TTL: Duration = Duration::from_secs(10 * 60);
 /// The server signs a new token for every question.
 const ADMIN_TTL: Duration = Duration::from_secs(60);
 
@@ -25,6 +26,9 @@ struct VideoGrant {
     room: String,
     can_publish: bool,
     can_subscribe: bool,
+    /// Everyone in the room receives what is published, so nothing but the voice is allowed.
+    can_publish_sources: [&'static str; 1],
+    can_publish_data: bool,
 }
 
 /// What the server itself may do: see all rooms and who is in one of them.
@@ -47,25 +51,31 @@ struct Claims<Grant> {
     video: Grant,
 }
 
-/// Issue a token for `person` to join `room`.
-pub fn create_token(config: &Config, room: &str, person: &Profile) -> anyhow::Result<String> {
-    // LiveKit disconnects the previous participant when an identity is reused.
-    // Add a random suffix, so one person can use two computers.
-    let suffix = Uuid::new_v4().simple().to_string();
-    let identity = format!("{}#{}", person.id, &suffix[..6]);
+/// Issue a token for `person` to join `room` from the computer with the key `device`.
+pub fn create_token(
+    config: &Config,
+    room: &str,
+    person: &Profile,
+    device: &str,
+) -> anyhow::Result<String> {
+    // LiveKit disconnects the previous participant when an identity is reused. So one person can
+    // use two computers, but one computer is never in the room twice, also after a crash.
+    let identity = format!("{}#{}", person.id, fingerprint(device));
 
     let grant = VideoGrant {
         room_join: true,
         room: room.to_string(),
         can_publish: true,
         can_subscribe: true,
+        can_publish_sources: ["microphone"],
+        can_publish_data: false,
     };
     sign(config, identity, person.name.clone(), TOKEN_TTL, grant)
 }
 
-/// The person behind an identity from `create_token`.
-pub fn person_id(identity: &str) -> &str {
-    identity.split('#').next().unwrap_or_default()
+/// The person and the computer behind an identity from `create_token`.
+pub fn person_and_computer(identity: &str) -> (&str, &str) {
+    identity.split_once('#').unwrap_or((identity, ""))
 }
 
 /// A token for the administrative API. It never leaves the server.

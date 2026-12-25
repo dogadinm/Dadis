@@ -8,7 +8,7 @@ interface Player {
   element: HTMLMediaElement;
 }
 
-// The server names every connection `<person>#<random suffix>`. Only the first part is permanent.
+// The server names every participant `<person>#<computer>`. The volume belongs to the person.
 function personOf(identity: string) {
   const end = identity.lastIndexOf("#");
   return end < 0 ? identity : identity.slice(0, end);

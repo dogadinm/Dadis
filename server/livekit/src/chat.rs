@@ -5,7 +5,7 @@ use std::{
 };
 
 use dadis_core::{
-    chat::{PAGE, text},
+    chat::{Allowance, PAGE, STORAGE_LIMIT, text},
     lobby::Visitor,
 };
 use dadis_protocol::{
@@ -29,8 +29,15 @@ type Answer<T> = Result<T, ErrorCode>;
 pub struct Chat {
     db: Arc<Database>,
     /// How much each person has written lately. There are at most `USER_LIMIT` people.
-    senders: Mutex<HashMap<String, Visitor>>,
+    senders: Mutex<HashMap<String, Sender>>,
     news: broadcast::Sender<Event>,
+    storage_limit: u64,
+}
+
+#[derive(Default)]
+struct Sender {
+    pace: Visitor,
+    day: Allowance,
 }
 
 impl Chat {
@@ -39,6 +46,7 @@ impl Chat {
             db,
             senders: Mutex::default(),
             news: broadcast::Sender::new(NEWS),
+            storage_limit: STORAGE_LIMIT,
         }
     }
 
@@ -74,7 +82,7 @@ impl Chat {
         if Uuid::parse_str(&new.id).map(|id| id.to_string()).as_ref() != Ok(&new.id) {
             return Err(ErrorCode::InvalidMessage);
         }
-        self.allow(&author.id)?;
+        self.allow(&author.id, |sender, now| sender.day.allow(text, now))?;
         let (message, repeated) = self.db.change(|db| {
             if let Some((known, place)) = find(db, &new.id)? {
                 let same = known.author.id == author.id && place == group;
@@ -82,6 +90,10 @@ impl Chat {
                     true => Ok((known, true)),
                     false => Err(ErrorCode::InvalidMessage.into()),
                 };
+            }
+            if used_space(db)? >= self.storage_limit {
+                tracing::error!("в чате закончилось место, новые сообщения не принимаются");
+                return Err(ErrorCode::Server.into());
             }
             let sent_at = now_ms();
             db.execute(
@@ -109,7 +121,7 @@ impl Chat {
 
     /// A message that is already gone is fine: the previous answer may have been lost.
     pub fn delete(&self, person: &Profile, group: &str, id: &str) -> Answer<()> {
-        self.allow(&person.id)?;
+        self.allow(&person.id, |_, _| true)?;
         let deleted = self.db.change(|db| {
             let Some((message, _)) = find(db, id)?.filter(|(_, place)| place == group) else {
                 return Ok(false);
@@ -129,10 +141,12 @@ impl Chat {
         Ok(())
     }
 
-    fn allow(&self, person: &str) -> Answer<()> {
+    /// Count one more request of a person. `more` checks what else this request needs.
+    fn allow(&self, person: &str, more: impl FnOnce(&mut Sender, u64) -> bool) -> Answer<()> {
         let mut senders = self.senders.lock().unwrap_or_else(PoisonError::into_inner);
         let sender = senders.entry(person.to_owned()).or_default();
-        match sender.allow_message(now_ms()) {
+        let now = now_ms();
+        match sender.pace.allow_message(now) && more(sender, now) {
             true => Ok(()),
             false => Err(ErrorCode::RateLimited),
         }
@@ -142,6 +156,13 @@ impl Chat {
         // It fails only when nobody listens.
         let _ = self.news.send(event);
     }
+}
+
+/// In bytes. The space of deleted messages is free again, although the file does not shrink.
+fn used_space(db: &Connection) -> rusqlite::Result<u64> {
+    let read = |name| db.pragma_query_value(None, name, |row| row.get::<_, u32>(0));
+    let pages = read("page_count")? - read("freelist_count")?;
+    Ok(u64::from(pages) * u64::from(read("page_size")?))
 }
 
 /// A message and the group it is in.
@@ -290,6 +311,43 @@ mod tests {
             }
         }
         assert_eq!(refused, 1);
+    }
+
+    #[test]
+    fn a_full_chat_can_still_be_read_and_cleaned() {
+        let (mut chat, accounts, person) = setup();
+        for _ in 0..20 {
+            chat.write(&person, "games", new(&"я".repeat(2000)))
+                .unwrap();
+        }
+        chat.storage_limit = used_space(&chat.db.lock()).unwrap();
+        let refused = chat.write(&person, "games", new("два"));
+        assert_eq!(refused, Err(ErrorCode::Server));
+        assert!(accounts.create("Петя").is_ok());
+        let page = chat.read(&person, "games", None).unwrap();
+        assert_eq!(page.messages.len(), 20);
+        for message in page.messages {
+            assert_eq!(chat.delete(&person, "games", &message.id), Ok(()));
+        }
+        assert!(chat.write(&person, "games", new("два")).is_ok());
+    }
+
+    #[test]
+    fn a_person_cannot_fill_the_disk_by_writing_slowly() {
+        let (chat, _, person) = setup();
+        let text = "я".repeat(2000);
+        let mut written = 0;
+        while chat.write(&person, "games", new(&text)).is_ok() {
+            written += 1;
+            // As if ten seconds had passed.
+            chat.senders
+                .lock()
+                .unwrap()
+                .get_mut(&person.id)
+                .unwrap()
+                .pace = Visitor::default();
+        }
+        assert_eq!(written, 975);
     }
 
     #[test]

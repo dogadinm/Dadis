@@ -4,17 +4,17 @@ use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, State},
-    http::{HeaderMap, StatusCode, header},
+    extract::{DefaultBodyLimit, FromRequestParts, State},
+    http::{HeaderMap, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use dadis_core::access::{account_key, lobby_key};
+use dadis_core::access::lobby_key;
 use dadis_protocol::account::{
     AccountFailure, AccountKey, AccountName, ErrorCode, Profile, SignedIn,
 };
 
-use super::{App, Private, text};
+use super::{App, Friend, Private, device, text};
 
 type Friends = State<Arc<App>>;
 type Answer<T> = Result<Private<T>, Failure>;
@@ -28,7 +28,7 @@ pub(super) fn routes(app: Arc<App>) -> Router {
         .with_state(app)
 }
 
-struct Failure(ErrorCode);
+pub(super) struct Failure(ErrorCode);
 
 impl From<ErrorCode> for Failure {
     fn from(code: ErrorCode) -> Self {
@@ -50,35 +50,37 @@ impl IntoResponse for Failure {
     }
 }
 
-/// Let in a computer without an account yet, if it knows the lobby code.
-fn admit(app: &App, headers: &HeaderMap) -> Result<(), ErrorCode> {
-    let code = text(headers, header::AUTHORIZATION);
-    if !lobby_key::allowed_bearer(code, app.lobby.key()) {
-        tracing::warn!("отказано во входе: неверный код лобби");
-        return Err(ErrorCode::InvalidCode);
-    }
-    app.accounts.allow_attempt()
-}
+/// A computer without an account yet that knows the lobby code. Like `Friend`, it is checked before
+/// the body.
+struct Newcomer;
 
-fn device(headers: &HeaderMap) -> Result<&str, ErrorCode> {
-    account_key::bearer(text(headers, header::AUTHORIZATION)).ok_or(ErrorCode::SignedOut)
+impl FromRequestParts<Arc<App>> for Newcomer {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, Failure> {
+        let code = text(&parts.headers, header::AUTHORIZATION);
+        if !lobby_key::allowed_bearer(code, app.lobby.key()) {
+            tracing::warn!("отказано во входе: неверный код лобби");
+            return Err(ErrorCode::InvalidCode.into());
+        }
+        app.accounts.allow_attempt()?;
+        Ok(Self)
+    }
 }
 
 async fn create(
     State(app): Friends,
-    headers: HeaderMap,
+    _: Newcomer,
     Json(AccountName { name }): Json<AccountName>,
 ) -> Answer<SignedIn> {
-    admit(&app, &headers)?;
     Ok(Private(app.accounts.create(&name)?))
 }
 
 async fn sign_in(
     State(app): Friends,
-    headers: HeaderMap,
+    _: Newcomer,
     Json(AccountKey { key }): Json<AccountKey>,
 ) -> Answer<SignedIn> {
-    admit(&app, &headers)?;
     Ok(Private(app.accounts.sign_in(&key)?))
 }
 
@@ -88,6 +90,7 @@ async fn show(State(app): Friends, headers: HeaderMap) -> Answer<Profile> {
 
 async fn rename(
     State(app): Friends,
+    _: Friend,
     headers: HeaderMap,
     Json(AccountName { name }): Json<AccountName>,
 ) -> Answer<Profile> {

@@ -105,8 +105,8 @@ impl Accounts {
     /// The person behind a device key.
     pub fn find(&self, device: &str) -> Answer<Profile> {
         let now = now();
-        self.db.change(|db| {
-            let (person, seen) = db
+        let (person, seen) = self.db.change(|db| {
+            Ok(db
                 .query_row(
                     "SELECT users.id, users.name, devices.seen_at
                      FROM devices JOIN users ON users.id = devices.user_id
@@ -115,14 +115,30 @@ impl Accounts {
                     |row| Ok((profile(row)?, row.get::<_, i64>(2)?)),
                 )
                 .optional()?
-                .ok_or(ErrorCode::SignedOut)?;
-            if now - seen >= VISIT_STEP {
+                .ok_or(ErrorCode::SignedOut)?)
+        })?;
+        if now - seen >= VISIT_STEP {
+            // A separate change: on a full disk it fails, and people must still get in.
+            let _: Answer<()> = self.db.change(|db| {
                 db.execute(
                     "UPDATE devices SET seen_at = ?1 WHERE key_digest = ?2",
                     params![now, digest(device)],
                 )?;
-            }
-            Ok(person)
+                Ok(())
+            });
+        }
+        Ok(person)
+    }
+
+    /// Whether a computer that is known only by its fingerprint is still signed in.
+    pub fn is_signed_in(&self, person: &str, computer: &str) -> Answer<bool> {
+        self.db.change(|db| {
+            let mut query = db.prepare_cached(
+                "SELECT count(*) FROM devices
+                 WHERE user_id = ?1 AND lower(substr(hex(key_digest), 1, 12)) = ?2",
+            )?;
+            let count: u32 = query.query_row([person, computer], |row| row.get(0))?;
+            Ok(count > 0)
         })
     }
 
@@ -255,6 +271,7 @@ fn random<const N: usize>() -> Answer<[u8; N]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dadis_core::access::account_key::fingerprint;
 
     fn accounts() -> Accounts {
         Accounts::new(Database::in_memory())
@@ -302,6 +319,15 @@ mod tests {
         assert_eq!(accounts.find(&first.device), Err(ErrorCode::SignedOut));
         assert!(accounts.find(&second.device).is_ok());
         assert!(accounts.find(&other.device).is_ok());
+        let vasya = &first.profile.id;
+        for (person, device, expected) in [
+            (vasya, &first.device, false),
+            (vasya, &second.device, true),
+            (vasya, &other.device, false),
+        ] {
+            let signed_in = accounts.is_signed_in(person, &fingerprint(device));
+            assert_eq!(signed_in, Ok(expected));
+        }
         assert_eq!(accounts.sign_in(&key).unwrap().profile, first.profile);
     }
 
@@ -328,6 +354,18 @@ mod tests {
         assert_eq!(accounts.find(&first.device), Err(ErrorCode::SignedOut));
         assert!(accounts.find(&second.device).is_ok());
         assert_eq!(accounts.list().unwrap()[0].devices, 1);
+    }
+
+    #[test]
+    fn people_get_in_when_nothing_more_can_be_written() {
+        let accounts = accounts();
+        let person = accounts.create("Вася").unwrap();
+        {
+            let db = accounts.db.lock();
+            db.execute("UPDATE devices SET seen_at = 0", []).unwrap();
+            db.pragma_update(None, "query_only", true).unwrap();
+        }
+        assert_eq!(accounts.find(&person.device), Ok(person.profile));
     }
 
     #[test]

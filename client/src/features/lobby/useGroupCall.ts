@@ -39,8 +39,9 @@ export function useGroupCall({
   useEffect(
     () => () => {
       transition.current = null;
-      // The buttons of the call disappear together with the lobby.
+      // The buttons of the call disappear together with the lobby, and so do its errors.
       void session.leave();
+      session.clearError();
     },
     [lobby, session],
   );

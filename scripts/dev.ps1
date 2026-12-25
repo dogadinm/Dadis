@@ -133,6 +133,8 @@ $variables = @{
     DADIS_LOBBY_KEY = $lobbyKey
     DADIS_DATA_DIR = Get-DadisSetting 'DADIS_DATA_DIR' 'target/local'
     VITE_DADIS_LOBBY_CODE = $lobbyKey
+    # As on the server, see server/vps/system/livekit.yaml.
+    LIVEKIT_CONFIG = 'token_revocation: { enabled: true }'
 }
 if ($Desktop) {
     $variables.VITE_DADIS_SERVER_URL = "http://$address"

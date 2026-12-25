@@ -65,6 +65,14 @@ pub fn digest(key: &str) -> [u8; 32] {
     Sha256::digest(key).into()
 }
 
+/// A short public name for one computer. It tells nothing about the key itself.
+pub fn fingerprint(key: &str) -> String {
+    digest(key)[..6]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

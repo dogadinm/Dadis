@@ -10,6 +10,11 @@ rtc:
 room:
   empty_timeout: 60
   max_participants: 20
+# Whom Dadis removes from a call cannot come back with the old token. LiveKit has to remember it
+# longer than a token is valid, see TOKEN_TTL in server/livekit/src/token.rs.
+token_revocation:
+  enabled: true
+  ttl: 15m
 # Dadis asks every second who is in the calls, and "info" would log every question.
 logging:
   level: warn

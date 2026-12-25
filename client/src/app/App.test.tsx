@@ -275,6 +275,16 @@ it("ends the call when this computer is signed out", async () => {
   expect(session.getSnapshot().phase).toBe("disconnected");
 });
 
+it("does not keep an error of the call after this computer is signed out", async () => {
+  const { account, update } = friendsAccount("signed-in");
+  const { request } = setup({ account });
+  request.mockRejectedValueOnce(new VoiceError("accessDenied"));
+  fireEvent.click(screen.getByRole("button", { name: "Друзья" }));
+  await screen.findByRole("alert");
+  await act(async () => update({ phase: "signed-out" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("explains why a call did not start and lets the user try again", async () => {
   const { request } = setup();
   request.mockRejectedValueOnce(new VoiceError("accessDenied"));

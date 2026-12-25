@@ -68,7 +68,8 @@ try {
   await start(
     path.join(root, "tools/livekit/livekit-server.exe"),
     ["--dev", "--bind", "127.0.0.1", "--udp-port", "7882"],
-    {},
+    // As on the server, see server/vps/system/livekit.yaml.
+    { LIVEKIT_CONFIG: "token_revocation: { enabled: true }" },
     `http://127.0.0.1:${mediaPort}/`,
   );
   await start(

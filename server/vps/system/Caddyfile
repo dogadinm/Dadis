@@ -4,7 +4,18 @@
 	servers {
 		# HTTP/3 uses UDP 443, which is not open.
 		protocols h1 h2
+		# Unfinished requests must not pile up. Open lobbies and slow downloads are not affected:
+		# the limits end when the request has arrived.
+		timeouts {
+			read_header 10s
+			read_body 15s
+		}
 	}
+}
+
+# Caddy would add this redirect by itself, but without the limits above.
+http://{{DADIS_HOST}} {
+	redir https://{host}{uri} permanent
 }
 
 {{DADIS_HOST}} {

@@ -9,6 +9,8 @@ EnvironmentFile=/etc/dadis/server.env
 Environment=DADIS_ENV=production SERVER_ADDR=127.0.0.1:3000 DADIS_DATA_DIR=/var/lib/dadis
 DynamicUser=yes
 StateDirectory=dadis
+# Every open lobby and every waiting request is an open file. The usual limit is only 1024.
+LimitNOFILE=65536
 Restart=always
 RestartSec=2
 

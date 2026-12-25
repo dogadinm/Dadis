@@ -189,24 +189,56 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await page.click("dialog[open] .close");
   }
 
-  // Everything that happened before somebody came, from a person without a window.
-  async function writeHistory(count) {
-    const call = async (path, code, body) => {
-      const response = await fetch(origin + path, {
-        method: body ? "POST" : "GET",
-        headers: {
-          Authorization: "Bearer " + code,
-          "Content-Type": "application/json",
-        },
-        body: body && JSON.stringify(body),
-      });
-      assert.equal(response.status, 200);
-      return response.json();
-    };
-    const { device } = await call("/v1/account", "l1." + lobbyCode, {
-      name: "Dana",
+  async function call(path, code, body, method = body ? "POST" : "GET") {
+    const response = await fetch(origin + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + code,
+        "Content-Type": "application/json",
+      },
+      body: body && JSON.stringify(body),
     });
-    const code = "u1." + device;
+    assert.ok(response.ok, `${method} ${path}: ${response.status}`);
+    return response.status === 200 ? response.json() : undefined;
+  }
+
+  // The code of a computer of a new person without a window.
+  async function newcomer(name) {
+    const { device } = await call("/v1/account", "l1." + lobbyCode, { name });
+    return "u1." + device;
+  }
+
+  // A changed client does not leave by itself, and it keeps its old token.
+  async function checkLostAccess(group) {
+    const code = await newcomer("Mallory");
+    const { url, token } = await call("/api/token?room=" + group, code);
+    const enter = async () => {
+      const socket = new WebSocket(
+        `${url}/rtc?protocol=15&access_token=${token}`,
+      );
+      const entered = await new Promise((resolve) => {
+        socket.onmessage = () => resolve(true);
+        socket.onclose = socket.onerror = () => resolve(false);
+      });
+      return entered ? socket : undefined;
+    };
+    const socket = await enter();
+    assert.ok(socket);
+    const closed = new Promise((resolve) => (socket.onclose = resolve));
+    await call("/v1/session", code, undefined, "DELETE");
+    const limit = AbortSignal.timeout(5000);
+    await Promise.race([
+      closed,
+      new Promise((_, reject) => {
+        limit.onabort = () => reject(new Error("The guest stayed in the call"));
+      }),
+    ]);
+    assert.equal(await enter(), undefined, "The guest came back");
+  }
+
+  // Everything that happened before somebody came. Returns the ID of the group.
+  async function writeHistory(count) {
+    const code = await newcomer("Dana");
     // The first message of the lobby is the list of groups.
     const lobby = new WebSocket(origin.replace("http", "ws") + "/v1/lobby", [
       "dadis.lobby.v1",
@@ -223,6 +255,7 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
         id: crypto.randomUUID(),
         text: `История ${i}.`,
       });
+    return group.id;
   }
 
   // `a` is in a call, `c` only reads and writes.
@@ -290,8 +323,9 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     await groupButton(b, room).waitFor();
     await Promise.all([assertSilent(a), assertSilent(b)]);
     await screenshot(b, "lobby");
-    await writeHistory(55);
+    const group = await writeHistory(55);
     await join(a, room);
+    await checkLostAccess(group);
     await b.click(".server-toggle");
     await b.click("#audio-tab");
     await b.click("#mode-voice");
@@ -400,7 +434,7 @@ export async function testLobby({ browser, origin, lobbyCode, desktop }) {
     }
     assert.deepEqual(errors, []);
     console.log(
-      "OK. Three Dadis clients, silent lobby, group sync, people in a call, muted join, voice activation, sensitivity, deafen, push-to-talk, lobby and voice recovery, chat with history, active group deletion and logout.",
+      "OK. Three Dadis clients, silent lobby, group sync, people in a call, removal without access, muted join, voice activation, sensitivity, deafen, push-to-talk, lobby and voice recovery, chat with history, active group deletion and logout.",
     );
   }
   try {

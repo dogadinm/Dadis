@@ -5,18 +5,14 @@ use std::sync::Arc;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
-use dadis_protocol::{
-    account,
-    account::Profile,
-    chat::{ChatFailure, ChatMessage, ErrorCode, MessagePage, NewMessage},
-};
+use dadis_protocol::chat::{ChatFailure, ChatMessage, ErrorCode, MessagePage, NewMessage};
 use serde::Deserialize;
 
-use super::{App, Private, person};
+use super::{App, Friend, Private};
 
 type Friends = State<Arc<App>>;
 type Answer<T> = Result<Private<T>, Failure>;
@@ -54,14 +50,9 @@ impl IntoResponse for Failure {
     }
 }
 
-/// Who asks, if the group exists.
-async fn admit(app: &App, headers: &HeaderMap, group: &str) -> Result<Profile, ErrorCode> {
-    let person = person(app, headers).map_err(|code| match code {
-        account::ErrorCode::SignedOut => ErrorCode::SignedOut,
-        _ => ErrorCode::Server,
-    })?;
+async fn check(app: &App, group: &str) -> Result<(), ErrorCode> {
     match app.lobby.contains(group).await {
-        true => Ok(person),
+        true => Ok(()),
         false => Err(ErrorCode::Missing),
     }
 }
@@ -73,30 +64,30 @@ struct PageQuery {
 
 async fn read(
     State(app): Friends,
+    Friend(person): Friend,
     Path(group): Path<String>,
     Query(PageQuery { before }): Query<PageQuery>,
-    headers: HeaderMap,
 ) -> Answer<MessagePage> {
-    let person = admit(&app, &headers, &group).await?;
+    check(&app, &group).await?;
     Ok(Private(app.chat.read(&person, &group, before)?))
 }
 
 async fn write(
     State(app): Friends,
+    Friend(person): Friend,
     Path(group): Path<String>,
-    headers: HeaderMap,
     Json(message): Json<NewMessage>,
 ) -> Answer<ChatMessage> {
-    let person = admit(&app, &headers, &group).await?;
+    check(&app, &group).await?;
     Ok(Private(app.chat.write(&person, &group, message)?))
 }
 
 async fn remove(
     State(app): Friends,
+    Friend(person): Friend,
     Path((group, id)): Path<(String, String)>,
-    headers: HeaderMap,
 ) -> Result<StatusCode, Failure> {
-    let person = admit(&app, &headers, &group).await?;
+    check(&app, &group).await?;
     app.chat.delete(&person, &group, &id)?;
     Ok(StatusCode::NO_CONTENT)
 }

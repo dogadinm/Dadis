@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use super::lobby_tests::{
-    API_KEY, API_SECRET, LIVEKIT_URL, Server, call, router, server, with_group,
+    API_KEY, API_SECRET, KEY, LIVEKIT_URL, Server, call, device, register, router, server,
+    with_group,
 };
 use crate::config::Profile;
 
@@ -122,7 +123,7 @@ fn claims(token: &str) -> Value {
 }
 
 #[tokio::test]
-async fn token_allows_only_the_requested_group_and_expires_in_six_hours() {
+async fn token_allows_only_the_voice_in_one_group_for_a_short_time() {
     let server = server().await;
     let (group, code) = with_group(&server, "Игрок").await;
     let before = get_current_timestamp();
@@ -132,7 +133,7 @@ async fn token_allows_only_the_requested_group_and_expires_in_six_hours() {
     let issued = jwt["nbf"].as_u64().unwrap();
 
     assert!((before..=after).contains(&issued));
-    assert_eq!(jwt["exp"], issued + 6 * 60 * 60);
+    assert_eq!(jwt["exp"], issued + 10 * 60);
     assert_eq!(jwt["iss"], API_KEY);
     assert_eq!(jwt["name"], "Игрок");
     assert_eq!(
@@ -142,6 +143,8 @@ async fn token_allows_only_the_requested_group_and_expires_in_six_hours() {
             "roomJoin": true,
             "canPublish": true,
             "canSubscribe": true,
+            "canPublishSources": ["microphone"],
+            "canPublishData": false,
         })
     );
 
@@ -151,12 +154,20 @@ async fn token_allows_only_the_requested_group_and_expires_in_six_hours() {
 }
 
 #[tokio::test]
-async fn one_person_can_join_from_two_computers() {
+async fn one_person_can_join_from_two_computers_but_once_from_each() {
     let server = server().await;
-    let (group, code) = with_group(&server, "Alex").await;
-    let first = claims(&issue_token(&server, &group, &code).await);
-    let second = claims(&issue_token(&server, &group, &code).await);
-    assert_ne!(first["sub"], second["sub"]);
+    let (group, _) = with_group(&server, "Alex").await;
+    let account = register(&server.router, "Bob").await;
+    let key = json!({"key": account["key"]});
+    let lobby_code = format!("l1.{KEY}");
+    let (_, second) = call(&server.router, "POST /v1/session", &lobby_code, key).await;
+    let (first, second) = (device(&account), device(&second));
+    let mut identities = Vec::new();
+    for code in [&first, &first, &second] {
+        identities.push(claims(&issue_token(&server, &group, code).await)["sub"].clone());
+    }
+    assert_eq!(identities[0], identities[1]);
+    assert_ne!(identities[0], identities[2]);
 }
 
 #[tokio::test]

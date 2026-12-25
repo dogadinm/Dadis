@@ -7,8 +7,8 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{Query, State, WebSocketUpgrade},
-    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    extract::{FromRequestParts, Query, State, WebSocketUpgrade},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -18,7 +18,7 @@ use dadis_protocol::{
     lobby::PROTOCOL,
 };
 use serde::{Deserialize, Serialize};
-use tower_http::cors::CorsLayer;
+use tower_http::{cors::CorsLayer, timeout::TimeoutLayer};
 
 use crate::{
     accounts::Accounts,
@@ -34,10 +34,14 @@ mod account;
 mod chat;
 mod updates;
 
+/// In the lobby, in bytes.
+const MESSAGE_LIMIT: usize = 4096;
 /// How often the server looks for groups that the owner has restored.
 const REFRESH: Duration = Duration::from_secs(60);
 /// How often the server looks who is in the calls.
 const CALLS_REFRESH: Duration = Duration::from_secs(1);
+/// How long a request with a body may take. An unfinished one must not stay open forever.
+const REQUEST_LIMIT: Duration = Duration::from_secs(10);
 
 struct App {
     config: Arc<Config>,
@@ -70,6 +74,7 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
         .clone()
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+    let limit = TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, REQUEST_LIMIT);
     let data_dir = &config.lobby.data_dir;
     let updates = data_dir.join("updates");
     let db = Arc::new(Database::open(data_dir)?);
@@ -94,15 +99,19 @@ pub fn routes(config: Arc<Config>) -> anyhow::Result<Router> {
         .route("/api/token", get(get_token).layer(cors))
         .route("/v1/lobby", get(join_lobby))
         .with_state(app.clone())
-        .merge(account::routes(app.clone()).route_layer(write_cors.clone()))
-        .merge(chat::routes(app.clone()).route_layer(write_cors))
+        .merge(
+            account::routes(app.clone())
+                .merge(chat::routes(app.clone()))
+                .route_layer(limit)
+                .route_layer(write_cors),
+        )
         .merge(updates::routes(app, updates)))
 }
 
 async fn watch_calls(running: Weak<App>) {
     let mut failed = false;
     while let Some(app) = running.upgrade() {
-        let result = app.calls.refresh().await;
+        let result = app.calls.refresh(&app.lobby, &app.accounts).await;
         drop(app);
         // One line for a failure, not one every second.
         if let Err(error) = &result
@@ -137,7 +146,10 @@ async fn join_lobby(
     };
     upgrade
         .protocols([PROTOCOL])
-        .max_message_size(4096)
+        .max_message_size(MESSAGE_LIMIT)
+        // Otherwise one unfinished frame may take 16 MiB, and every quiet connection 128 KiB.
+        .max_frame_size(MESSAGE_LIMIT)
+        .read_buffer_size(MESSAGE_LIMIT)
         .on_upgrade(async move |socket| {
             // A failure of the database is not a reason to throw everyone out.
             let may_stay = || app.accounts.find(&device) != Err(ErrorCode::SignedOut);
@@ -158,8 +170,27 @@ fn text(headers: &HeaderMap, name: header::HeaderName) -> &str {
 
 /// The person behind the device key of a request.
 fn person(app: &App, headers: &HeaderMap) -> Result<Person, ErrorCode> {
-    let key = account_key::bearer(text(headers, header::AUTHORIZATION));
-    app.accounts.find(key.ok_or(ErrorCode::SignedOut)?)
+    app.accounts.find(device(headers)?)
+}
+
+/// The device key of a request.
+fn device(headers: &HeaderMap) -> Result<&str, ErrorCode> {
+    account_key::bearer(text(headers, header::AUTHORIZATION)).ok_or(ErrorCode::SignedOut)
+}
+
+/// The person who asks. Handlers with a body take it as an argument, so a stranger is refused
+/// before the server waits for the body.
+struct Friend(Person);
+
+impl FromRequestParts<Arc<App>> for Friend {
+    type Rejection = account::Failure;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        app: &Arc<App>,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Self(person(app, &parts.headers)?))
+    }
 }
 
 /// Answers may contain keys and messages.
@@ -193,7 +224,8 @@ async fn get_token(
     Query(TokenQuery { room }): Query<TokenQuery>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
-    let person = person(&app, &headers).map_err(|code| match code {
+    let known = device(&headers).and_then(|device| Ok((device, app.accounts.find(device)?)));
+    let (device, person) = known.map_err(|code| match code {
         ErrorCode::Server => internal_error(),
         _ => {
             tracing::warn!("отказано в выдаче токена");
@@ -205,7 +237,7 @@ async fn get_token(
     }
 
     // Keep signing errors in the server logs and return a generic message to the client.
-    let token = token::create_token(&app.config, &room, &person).map_err(|err| {
+    let token = token::create_token(&app.config, &room, &person, device).map_err(|err| {
         tracing::error!("не удалось создать токен: {err:#}");
         internal_error()
     })?;

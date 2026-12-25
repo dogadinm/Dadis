@@ -165,6 +165,15 @@ it("shows who is in the calls until the connection is lost", () => {
   expect(lobby.getSnapshot()).toMatchObject({ phase: "offline", calls: [] });
 });
 
+it("pings also while the groups change often", () => {
+  const socket = join();
+  for (let i = 0; i < 3; i++) {
+    vi.advanceTimersByTime(20_000);
+    socket.emit({ type: "groups", groups: [group] });
+  }
+  expect(socket.send).toHaveBeenCalledWith("ping");
+});
+
 it("ignores what only a newer version knows", () => {
   const socket = join();
   const state = lobby.getSnapshot();

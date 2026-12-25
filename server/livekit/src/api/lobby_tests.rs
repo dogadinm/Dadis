@@ -4,6 +4,7 @@ use crate::config::{Config, LobbyConfig, Profile};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use axum::{
@@ -13,10 +14,11 @@ use axum::{
     http::{HeaderMap, Request, StatusCode, header},
     routing::post,
 };
+use dadis_core::access::account_key::fingerprint;
 use futures_util::{SinkExt, StreamExt};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde_json::{Value, json};
-use tokio::net::TcpStream;
+use tokio::{io::AsyncWriteExt, net::TcpStream};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
     tungstenite::{Error, Message, client::IntoClientRequest},
@@ -277,17 +279,24 @@ async fn livekit(rooms: Arc<Mutex<Value>>) -> String {
         let key = DecodingKey::from_secret(API_SECRET.as_bytes()).unwrap();
         let token = decode::<Value>(&token["Bearer ".len()..], &key, &rules).unwrap();
         let grant = &token.claims["video"];
-        let rooms = rooms.lock().unwrap();
+        let mut rooms = rooms.lock().unwrap();
+        if method.as_str() == "ListRooms" {
+            assert_eq!(grant["roomList"], true);
+            let names = rooms.as_object().unwrap().keys();
+            let names: Vec<_> = names.map(|name| json!({"name": name})).collect();
+            return Json(json!({"rooms": names}));
+        }
+        assert_eq!(grant["roomAdmin"], true);
+        assert_eq!(grant["room"], body["room"]);
+        let people = &mut rooms[body["room"].as_str().unwrap()];
         Json(match method.as_str() {
-            "ListRooms" => {
-                assert_eq!(grant["roomList"], true);
-                let names = rooms.as_object().unwrap().keys();
-                json!({"rooms": names.map(|name| json!({"name": name})).collect::<Vec<_>>()})
-            }
-            "ListParticipants" => {
-                assert_eq!(grant["roomAdmin"], true);
-                assert_eq!(grant["room"], body["room"]);
-                json!({"participants": rooms[body["room"].as_str().unwrap()]})
+            "ListParticipants" => json!({"participants": people}),
+            "RemoveParticipant" => {
+                // Older tokens are refused, also one from this second.
+                assert!(body["revoke_token_ts"].as_i64().unwrap() > crate::now());
+                let people = people.as_array_mut().unwrap();
+                people.retain(|person| person["identity"] != body["identity"]);
+                json!({})
             }
             other => panic!("unexpected {other}"),
         })
@@ -299,25 +308,153 @@ async fn livekit(rooms: Arc<Mutex<Value>>) -> String {
     format!("http://{address}")
 }
 
+/// How LiveKit lists a computer that has joined with a token of this server.
+fn participant(account: &Value, joined_at_ms: &str) -> Value {
+    let profile = &account["profile"];
+    let computer = fingerprint(account["device"].as_str().unwrap());
+    json!({
+        "identity": format!("{}#{computer}", profile["id"].as_str().unwrap()),
+        "name": profile["name"],
+        "joined_at_ms": joined_at_ms,
+    })
+}
+
+async fn until_calls(socket: &mut Socket, expected: Value) {
+    while next(socket).await != json!({"type": "calls", "calls": expected}) {}
+}
+
 #[tokio::test]
 async fn the_lobby_shows_who_is_in_a_call_to_clients_that_ask() {
-    let person = json!([{"identity": "p#123456", "name": "Вася", "joined_at_ms": "1"}]);
-    let rooms = Arc::new(Mutex::new(json!({"busy": person, "empty": []})));
+    let rooms = Arc::new(Mutex::new(json!({})));
     let server = server_with(&livekit(rooms.clone()).await).await;
-    let (mut old, code) = join(&server, "Alex").await;
+    let (group, code) = with_group(&server, "Alex").await;
     let codes = format!("dadis.lobby.v1, {code}");
+    let mut old = connect(&server, &codes).await.unwrap();
     let mut new = connect_with(&server, &codes, "calls=1").await.unwrap();
 
-    async fn until_calls(socket: &mut Socket, expected: Value) {
-        while next(socket).await != json!({"type": "calls", "calls": expected}) {}
-    }
-    let people = json!([{"id": "p", "name": "Вася"}]);
-    until_calls(&mut new, json!([{"group": "busy", "people": people}])).await;
-    *rooms.lock().unwrap() = json!({"busy": []});
+    let vasya = register(&server.router, "Вася").await;
+    *rooms.lock().unwrap() = json!({&group: [participant(&vasya, "1")]});
+    let people = json!([vasya["profile"]]);
+    until_calls(&mut new, json!([{"group": group, "people": people}])).await;
+    *rooms.lock().unwrap() = json!({&group: []});
     until_calls(&mut new, json!([])).await;
 
     // A client that has not asked gets only the groups.
     assert_eq!(next(&mut old).await["type"], "groups");
     old.send(Message::text("ping")).await.unwrap();
     assert_eq!(old.next().await.unwrap().unwrap(), Message::text("pong"));
+}
+
+#[tokio::test]
+async fn whoever_has_lost_access_is_removed_from_the_call() {
+    let rooms = Arc::new(Mutex::new(json!({})));
+    let server = server_with(&livekit(rooms.clone()).await).await;
+    let (group, code) = with_group(&server, "Alex").await;
+    let vasya = register(&server.router, "Вася").await;
+    let key = json!({"key": vasya["key"]});
+    let lobby_code = format!("l1.{KEY}");
+    let (_, leaked) = call(&server.router, "POST /v1/session", &lobby_code, key).await;
+    let (own, guest) = (participant(&vasya, "1"), participant(&leaked, "2"));
+    let stranger = json!({"identity": "someone", "name": "Вася", "joined_at_ms": "3"});
+    *rooms.lock().unwrap() = json!({&group: [own, guest, stranger]});
+
+    async fn until_left(rooms: &Mutex<Value>, group: &str, expected: Value) {
+        for _ in 0..100 {
+            if rooms.lock().unwrap()[group] == expected {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{} instead of {expected}", rooms.lock().unwrap()[group]);
+    }
+    until_left(&rooms, &group, json!([own, guest])).await;
+    let route = "POST /v1/account/key";
+    call(&server.router, route, &device(&vasya), Value::Null).await;
+    until_left(&rooms, &group, json!([own])).await;
+
+    let codes = format!("dadis.lobby.v1, {code}");
+    let mut socket = connect(&server, &codes).await.unwrap();
+    send(&mut socket, json!({"type": "delete", "id": group})).await;
+    until_left(&rooms, &group, json!([])).await;
+}
+
+#[tokio::test]
+async fn a_signed_out_computer_hears_nothing_more_even_if_it_is_silent() {
+    let server = server().await;
+    let (mut talking, _) = join(&server, "Alex").await;
+    let (mut silent, code) = join(&server, "Вася").await;
+    next(&mut talking).await;
+    next(&mut silent).await;
+    call(&server.router, "DELETE /v1/session", &code, Value::Null).await;
+    send(&mut talking, json!({"type": "create", "name": "Тайна"})).await;
+    assert!(matches!(
+        silent.next().await.unwrap().unwrap(),
+        Message::Close(Some(frame)) if frame.reason == "signed_out"
+    ));
+}
+
+#[tokio::test]
+async fn many_connections_do_not_allow_more_commands() {
+    let server = server().await;
+    let missing = json!({"type": "delete", "id": "missing"});
+    let mut codes = Vec::new();
+    for name in ["Alex", "Вася"] {
+        let (mut socket, _) = join(&server, name).await;
+        next(&mut socket).await;
+        for _ in 0..40 {
+            send(&mut socket, missing.clone()).await;
+            codes.push(next(&mut socket).await["code"].clone());
+        }
+    }
+    assert!(codes[..60].iter().all(|code| code == "missing"));
+    assert!(codes[60..].iter().all(|code| code == "rate_limited"));
+}
+
+#[tokio::test]
+async fn an_unfinished_frame_cannot_take_much_memory() {
+    let server = server().await;
+    let (mut socket, _) = join(&server, "Alex").await;
+    next(&mut socket).await;
+    // Only the header of a frame that promises 1 MiB.
+    let MaybeTlsStream::Plain(stream) = socket.get_mut() else {
+        unreachable!()
+    };
+    let header = [0x82, 0xff, 0, 0, 0, 0, 0, 0x10, 0, 0, 1, 2, 3, 4];
+    stream.write_all(&header).await.unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(5), socket.next()).await;
+    let end = end.expect("the frame was not refused");
+    assert!(!matches!(end, Some(Ok(Message::Text(_)))));
+}
+
+/// The body never ends. The clock of the test jumps ahead, so nobody really waits.
+#[tokio::test(start_paused = true)]
+async fn an_unfinished_request_is_refused_and_does_not_stay_open() {
+    let server = server().await;
+    let (group, code) = with_group(&server, "Alex").await;
+    let send = async |route: &str, code: &str| {
+        let (method, path) = route.split_once(' ').unwrap();
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {code}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from_stream(futures_util::stream::pending::<
+                Result<&str, std::io::Error>,
+            >()))
+            .unwrap();
+        let start = tokio::time::Instant::now();
+        let response = server.router.clone().oneshot(request).await.unwrap();
+        (response.status().as_u16(), start.elapsed().as_secs())
+    };
+    let messages = format!("POST /v1/groups/{group}/messages");
+    let lobby_code = format!("l1.{KEY}");
+    for (route, known, refused) in [
+        ("POST /v1/account", &lobby_code, 403),
+        ("POST /v1/session", &lobby_code, 403),
+        ("PATCH /v1/account", &code, 401),
+        (&messages, &code, 401),
+    ] {
+        assert_eq!(send(route, "l1.unknown").await, (refused, 0), "{route}");
+        assert_eq!(send(route, known).await, (408, 10), "{route}");
+    }
 }

@@ -113,8 +113,11 @@ export class DadisLobby implements Lobby {
         return;
       }
       // Only a valid group list confirms admission, including on reconnect.
-      if (this.state.phase !== "online") this.reconnect.connected();
-      this.schedulePing();
+      if (this.state.phase !== "online") {
+        this.reconnect.connected();
+        // Later lists must not delay the ping: the server closes a connection that says nothing.
+        this.schedulePing();
+      }
       this.update({ ...this.state, phase: "online", groups: event.groups, error: null });
     };
   }

@@ -35,7 +35,7 @@ paths:
                 properties:
                   token:
                     type: string
-                    description: JWT для одной комнаты
+                    description: JWT для одной комнаты. Действует 10 минут, разрешает передавать только звук микрофона
                   url:
                     type: string
                     format: uri
@@ -292,7 +292,8 @@ components:
       description: |
         Статус зависит от кода: 400 `invalid_name`, 401 `invalid_key` и `signed_out`, 403 `invalid_code`,
         409 `name_taken` и `limit`, 429 `rate_limited`, 500 `server`.
-        Некорректный JSON возвращает текст со статусом 4xx.
+        Некорректный JSON возвращает текст со статусом 4xx,
+        запрос, который не пришёл целиком за 10 секунд, — 408 без тела.
       content:
         application/json:
           schema:
@@ -305,7 +306,8 @@ components:
     ChatFailure:
       description: |
         Статус зависит от кода: 400 `invalid_message`, 401 `signed_out`, 403 `not_yours`, 404 `missing`,
-        429 `rate_limited`, 500 `server`. Некорректный JSON возвращает текст со статусом 4xx.
+        429 `rate_limited`, 500 `server`. Некорректный JSON возвращает текст со статусом 4xx,
+        запрос, который не пришёл целиком за 10 секунд, — 408 без тела.
       content:
         application/json:
           schema:

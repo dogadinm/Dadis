@@ -5,7 +5,10 @@ use std::{sync::Arc, time::Duration};
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use dadis_core::lobby::{Change, Groups, Visitor};
 use dadis_protocol::lobby::{Call, Command, ErrorCode, Event, parse};
-use tokio::sync::{Mutex, broadcast, watch};
+use tokio::{
+    sync::{Mutex, broadcast, watch},
+    time::{Instant, timeout_at},
+};
 use uuid::Uuid;
 
 use crate::{database::Database, groups, now_ms};
@@ -17,6 +20,9 @@ pub struct Lobby {
     key: String,
     db: Arc<Database>,
     groups: Mutex<Groups>,
+    /// Commands of all people together. A person could open many connections, and every deleted
+    /// group stays in the database for a while.
+    commands: Mutex<Visitor>,
     /// The latest list as a ready message. Every connection waits for its changes.
     list: watch::Sender<String>,
 }
@@ -29,6 +35,7 @@ impl Lobby {
             db,
             list: watch::Sender::new(message(&groups)),
             groups: Mutex::new(groups),
+            commands: Mutex::default(),
         })
     }
 
@@ -60,32 +67,40 @@ impl Lobby {
         let mut list = self.list.subscribe();
         list.mark_changed();
         let mut visitor = Visitor::default();
+        let mut deadline = Instant::now() + SILENCE_LIMIT;
         loop {
             // Every branch only waits, so the ones that lose do not drop a message.
-            let reply = tokio::select! {
+            let next = tokio::select! {
                 changed = list.changed() => match changed {
-                    Ok(()) => Some(list.borrow_and_update().clone()),
+                    Ok(()) => Next::Tell(list.borrow_and_update().clone()),
                     Err(_) => return,
                 },
                 event = news.next() => match event {
-                    Some(event) => Some(encode(&event)),
+                    Some(event) => Next::Tell(encode(&event)),
                     // The client has missed something. It connects again and reads the chat anew.
                     None => return,
                 },
-                received = tokio::time::timeout(SILENCE_LIMIT, socket.recv()) => match received {
+                received = timeout_at(deadline, socket.recv()) => match received {
                     Ok(Some(Ok(Message::Close(_)) | Err(_)) | None) | Err(_) => return,
                     Ok(Some(Ok(received))) => {
                         if !visitor.allow_message(now_ms()) {
                             let _ = socket.send(error(ErrorCode::RateLimited).into()).await;
                             return close(socket, "rate_limited").await;
                         }
-                        // Clients ping regularly, so this also ends idle connections.
-                        if !may_stay() {
-                            return close(socket, "signed_out").await;
-                        }
-                        self.answer(received).await
+                        // News do not count: only an answer shows that the client is there.
+                        deadline = Instant::now() + SILENCE_LIMIT;
+                        Next::Heard(received)
                     }
                 },
+            };
+            // Clients ping regularly, so this also ends idle connections. And whoever was signed
+            // out hears nothing more, even if it never says a word.
+            if !may_stay() {
+                return close(socket, "signed_out").await;
+            }
+            let reply = match next {
+                Next::Tell(text) => Some(text),
+                Next::Heard(message) => self.answer(message).await,
             };
             if let Some(reply) = reply
                 && socket.send(reply.into()).await.is_err()
@@ -109,6 +124,9 @@ impl Lobby {
         let Some(command) = parse(&text) else {
             return Some(error(ErrorCode::InvalidMessage));
         };
+        if !self.commands.lock().await.allow_message(now_ms()) {
+            return Some(error(ErrorCode::RateLimited));
+        }
         self.apply(command).await.err().map(error)
     }
 
@@ -128,6 +146,11 @@ impl Lobby {
         *groups = next;
         Ok(())
     }
+}
+
+enum Next {
+    Tell(String),
+    Heard(Message),
 }
 
 /// What a client has asked for besides the groups. Older ones do not know these events.

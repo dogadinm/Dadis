@@ -7,6 +7,10 @@ Wants=network-online.target
 ExecStart=/usr/local/bin/livekit-server --config /etc/dadis/livekit.yaml
 EnvironmentFile=/etc/dadis/livekit.env
 DynamicUser=yes
+# Someone who joins without a pause can make LiveKit use a lot of memory. Then only the calls
+# start again, and the rest of the server goes on.
+Environment=GOMEMLIMIT=400MiB
+MemoryMax=65%
 Restart=always
 RestartSec=2
 
